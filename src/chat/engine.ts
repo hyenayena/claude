@@ -11,7 +11,7 @@ import {degradedReason, type ClaudeVault} from '../vault.js';
 import {clip, errClass, noopLog} from '../log.js';
 import {buildScope} from '../policy.js';
 import {type Expansion, INDEX_MAX_AGE_MS, rulesLists} from '../deps/rules.js';
-import {sanitizeText} from '../kit.js';
+import {createOutputStore, sanitizeText} from '../kit.js';
 import {buildAutoMode} from './auto-mode.js';
 import type {ChatQueryFn, ClaudeState, Credential} from '../types.js';
 import {ChatSession, type RouteResult} from './chat-session.js';
@@ -162,6 +162,7 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 	const uid = process.getuid?.() ?? 0;
 	const sessionTmp = shellRoot !== undefined ? cliTmpOf(shellRoot, uid) : undefined;
 	const scratch = sessionTmp !== undefined ? createScratch({sessionTmp, uid, log}) : undefined;
+	const outputs = createOutputStore();
 	const sessionIds = new Set<string>(resume ? [resume] : []);
 	const scope = buildScope({
 		...paths,
@@ -432,6 +433,7 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 						cwd: paths.projectDir,
 						log,
 						holdTurn: () => session.holdTurnTimer(),
+						outputs,
 					}),
 				}),
 				canUseTool: createChatCanUseTool({
@@ -589,6 +591,7 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 			session.close();
 			procStatus.clear();
 			scratch?.remove();
+			outputs.clear();
 		},
 		flush: () => saving,
 	};

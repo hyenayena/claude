@@ -356,7 +356,7 @@ export function buildChatHint(paths: ClaudePaths, scratch?: string): string {
 		' Paths a .yenarules file or the project\'s rules list under deny are closed; under ask, the user approves each read or change; .yenarules and project rules files are only changed by the user.' +
 		' Bash runs as root in the project directory.' +
 		' If the user denies a call, do not retry it or work around the denial; explain what you needed and ask.' +
-		' The tools mcp__yena__list_commands and mcp__yena__run_command inspect and run yena console commands; commands that change state ask the user first.' +
+		' The tools mcp__yena__list_commands, mcp__yena__run_command and mcp__yena__read_output list, run (one line or a batch) and page through yena console commands and their long outputs; commands that change state ask the user first.' +
 		' If a task is stuck or keeps failing on the current model tier, you may ask for a stronger model with the console line "claude tier max"; the user confirms it.'
 	);
 }

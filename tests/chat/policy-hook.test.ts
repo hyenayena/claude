@@ -39,6 +39,7 @@ const decision = async (tool: string, input: Record<string, unknown>) => {
 test('the hook does not deny the yena console tools', async () => {
 	assert.equal(await decision('mcp__yena__list_commands', {}), 'pass');
 	assert.equal(await decision('mcp__yena__run_command', {command: 'help'}), 'pass');
+	assert.equal(await decision('mcp__yena__read_output', {id: 'q7x-3'}), 'pass');
 });
 
 test('the hook never allows by itself and passes calls inside the policy', async () => {

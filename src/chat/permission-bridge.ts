@@ -6,10 +6,10 @@ import {classifyEditTarget, createCanUseTool, rulesFor, type Scope} from '../pol
 import {analyzeBash, bashRulesVerdict} from './bash-paths.js';
 import {agentDenial} from './agent-policy.js';
 import {type ConsoleFlags} from './console-tools.js';
-import {LIST_COMMANDS_TOOL, RUN_COMMAND_TOOL} from '../deps/chat.js';
+import {LIST_COMMANDS_TOOL, READ_OUTPUT_TOOL, RUN_COMMAND_TOOL} from '../deps/chat.js';
 import {POLICY_ASK, POLICY_DENY, type PermissionPrompter, rulesDenied, toolUnavailableMessage} from './permission.js';
 import {BASH_REVIEW_MAX, CANCEL_MESSAGE, DENY_MESSAGE, DENY_REASON_PREFIX, DISMISS_MESSAGE, type Highlight, PAYLOAD_REVIEW_MAX, type PermissionDecision, type PermissionRequest, type Preview, QUESTION_LIMITS, type QuestionSpec, REASON_MAX} from '../deps/chat.js';
-import {sanitizeBlock, sanitizeText} from '../kit.js';
+import {BATCH_MAX_LINES, sanitizeBlock, sanitizeText} from '../kit.js';
 import type {ProfileGuard} from './profile-guard.js';
 import {outsideReason, readRules, WEB_KEY_PREFIX, webKey} from './policy-hook.js';
 
@@ -473,11 +473,17 @@ export function createChatCanUseTool(deps: PermissionBridgeDeps): CanUseTool {
 			case 'Write':
 				return handleEdit(toolName, input, opts);
 			case RUN_COMMAND_TOOL:
-				if (prompter.mode === 'auto' && typeof input.command === 'string') {
-					deps.consoleFlags?.flag(input.command.trim());
+				if (prompter.mode === 'auto') {
+					if (typeof input.command === 'string') deps.consoleFlags?.flag(input.command.trim());
+					if (Array.isArray(input.commands)) {
+						for (const line of input.commands.slice(0, BATCH_MAX_LINES)) {
+							if (typeof line === 'string') deps.consoleFlags?.flag(line.trim());
+						}
+					}
 				}
 				return {behavior: 'allow', updatedInput: input, toolUseID: opts.toolUseID};
 			case LIST_COMMANDS_TOOL:
+			case READ_OUTPUT_TOOL:
 				return {behavior: 'allow', updatedInput: input, toolUseID: opts.toolUseID};
 			default:
 				if (toolName.startsWith('mcp__')) return handleMcp(toolName, input, opts);
