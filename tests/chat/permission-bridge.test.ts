@@ -580,7 +580,7 @@ test('the yena console tools are allowed without a prompt in every mode, other M
 	for (const mode of ['default', 'acceptEdits', 'plan', 'auto'] as const) {
 		const {call, prompter} = setup();
 		prompter.mode = mode;
-		for (const name of ['mcp__yena__list_commands', 'mcp__yena__run_command']) {
+		for (const name of ['mcp__yena__list_commands', 'mcp__yena__run_command', 'mcp__yena__read_output']) {
 			assert.equal((await call(name, {command: 'mod install x'}))?.behavior, 'allow', `${mode} ${name}`);
 		}
 		assert.equal(prompter.requests.length, 0);
@@ -600,6 +600,21 @@ test('run_command reaching canUseTool flags the trimmed line for the handler onl
 		await call('mcp__yena__list_commands', {});
 		assert.equal(consoleFlags.take('mod remove x'), mode === 'auto', mode);
 		assert.equal(consoleFlags.take('mod remove x'), false, mode);
+	}
+});
+
+test('every line of a run_command batch is flagged in auto mode, at most eight and only strings', async () => {
+	for (const mode of ['default', 'auto'] as const) {
+		const consoleFlags = createConsoleFlags();
+		const {call, prompter} = setup({consoleFlags});
+		prompter.mode = mode;
+		const many = Array.from({length: 10}, (_, i) => ` mod remove ${i} `);
+		await call('mcp__yena__run_command', {commands: ['mod remove a', 5, ...many]});
+		assert.equal(consoleFlags.take('mod remove a'), mode === 'auto', mode);
+		assert.equal(consoleFlags.take('mod remove 0'), mode === 'auto', mode);
+		assert.equal(consoleFlags.take('mod remove 5'), mode === 'auto', mode);
+		assert.equal(consoleFlags.take('mod remove 6'), false, mode);
+		assert.equal(consoleFlags.take('mod remove a'), false, mode);
 	}
 });
 

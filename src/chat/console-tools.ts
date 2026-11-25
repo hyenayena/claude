@@ -1,14 +1,32 @@
 import {randomUUID} from 'node:crypto';
 import type {z as Zod} from 'zod';
 import type {createSdkMcpServer, tool} from '@anthropic-ai/claude-agent-sdk';
-import type {CommandBridge, CommandConfirmRequest, Logger} from '../../../../src/api.js';
-import {COMMAND_TOOLS, formatCommandList, formatRunResult, sanitizeText} from '../kit.js';
+import type {CommandBridge, CommandConfirmRequest, CommandRunResult, CommandRunStatus, Logger} from '../../../../src/api.js';
+import {
+	BATCH_MAX_LINES,
+	COMMAND_TOOLS,
+	createOutputStore,
+	formatBatchResult,
+	formatCommandList,
+	formatCommandTree,
+	formatRunResult,
+	GREP_MAX_PATTERN,
+	missingOutputText,
+	needsBuffer,
+	previewOutput,
+	READ_MAX_LINES,
+	readOutput,
+	sanitizeText,
+	type OutputStore,
+} from '../kit.js';
 import {errClass} from '../log.js';
 import type {PermissionPrompter} from './permission.js';
-import {CONSOLE_SERVER_NAME, LIST_COMMANDS_TOOL, RUN_COMMAND_TOOL} from '../deps/chat.js';
+import {CONSOLE_SERVER_NAME, LIST_COMMANDS_TOOL, READ_OUTPUT_TOOL, RUN_COMMAND_TOOL} from '../deps/chat.js';
 import {makeScrub} from '../deps/chat.js';
 
-export const CONSOLE_TOOL_NAMES: readonly string[] = [LIST_COMMANDS_TOOL, RUN_COMMAND_TOOL];
+export const CONSOLE_TOOL_NAMES: readonly string[] = [LIST_COMMANDS_TOOL, RUN_COMMAND_TOOL, READ_OUTPUT_TOOL];
+
+type LineOutcome = {line: string; status: CommandRunStatus | 'skipped'; text: string};
 
 export type ConsoleSdk = {
 	createSdkMcpServer: typeof createSdkMcpServer;
@@ -46,6 +64,8 @@ export type ConsoleServerDeps = {
 	cwd: string;
 	log: Logger;
 	holdTurn?: () => () => void;
+	outputs?: OutputStore;
+	now?: () => number;
 };
 
 export const CONSOLE_TIMEOUT_MS = 600_000;
@@ -74,6 +94,8 @@ export function createConsoleServer(deps: ConsoleServerDeps): ReturnType<typeof 
 	const {bridge, sdk, prompter, redact, log, cwd} = deps;
 	const {z} = sdk;
 	const scrub = makeScrub(redact);
+	const outputs = deps.outputs ?? createOutputStore();
+	const now = deps.now ?? Date.now;
 	const text = (s: string, isError: boolean): ToolResult => ({
 		content: [{type: 'text', text: scrub(s)}],
 		...(isError && {isError: true}),
@@ -121,12 +143,14 @@ export function createConsoleServer(deps: ConsoleServerDeps): ReturnType<typeof 
 	const listTool = sdk.tool(
 		'list_commands',
 		COMMAND_TOOLS.list_commands.description,
-		{},
-		async (): Promise<ToolResult> => {
+		{command: z.string().max(200).optional()},
+		async (args): Promise<ToolResult> => {
 			const started = Date.now();
 			try {
-				const out = text(formatCommandList(bridge.list()), false);
-				log.debug('console tool', {tool: 'list_commands', status: 'ok', ms: Date.now() - started});
+				const path = typeof args.command === 'string' ? args.command.trim() : '';
+				const tree = path === '' ? undefined : formatCommandTree(bridge.list(), path);
+				const out = tree ? text(tree.text, !tree.found) : text(formatCommandList(bridge.list()), false);
+				log.debug('console tool', {tool: 'list_commands', status: tree?.found === false ? 'error' : 'ok', ms: Date.now() - started});
 				return out;
 			} catch (err) {
 				log.warn('console tool failed', {tool: 'list_commands', err});
@@ -136,37 +160,108 @@ export function createConsoleServer(deps: ConsoleServerDeps): ReturnType<typeof 
 		{annotations: {readOnlyHint: true}},
 	);
 
+	const outcomeOf = (line: string, result: CommandRunResult): {outcome: LineOutcome; buffered: boolean} => {
+		const body = scrub(result.output);
+		const stored = needsBuffer(body) ? outputs.put(body) : undefined;
+		const shown = stored
+			? formatRunResult({...result, output: previewOutput(stored, {truncated: result.truncated}), truncated: false})
+			: formatRunResult(result);
+		return {outcome: {line, status: result.status, text: shown}, buffered: stored !== undefined};
+	};
+
 	const runTool = sdk.tool(
 		'run_command',
 		COMMAND_TOOLS.run_command.description,
-		{command: z.string()},
+		{
+			command: z.string().max(4096).optional(),
+			commands: z.array(z.string().max(4096)).min(1).max(BATCH_MAX_LINES).optional(),
+			stopOnError: z.boolean().optional(),
+		},
 		async (args, extra): Promise<ToolResult> => {
-			const line = typeof args.command === 'string' ? args.command.trim() : '';
-			if (line === '' || line.includes('\0')) {
-				return text('The command is empty or invalid.', true);
-			}
+			const single = args.command !== undefined;
+			if (single === (args.commands !== undefined)) return text('Give either command or commands.', true);
+			const lines = single ? [args.command!] : args.commands!;
+			if (single && (args.command!.trim() === '' || args.command!.includes('\0'))) return text('The command is empty or invalid.', true);
+			const stopOnError = args.stopOnError !== false;
 			const signal = signalOf(extra);
-			const flagged = deps.flags?.take(line) ?? false;
+			const started = now();
+			const outcomes: LineOutcome[] = [];
+			let buffered = 0;
+			let skipReason: string | undefined;
 			let release: (() => void) | undefined;
 			try {
 				release = deps.holdTurn?.();
-				const result = await bridge.run({
-					line,
-					caller: 'yena',
-					confirm: confirmWith(signal, flagged),
-					timeoutMs: CONSOLE_TIMEOUT_MS,
-					...(signal && {signal}),
-				});
-				return text(formatRunResult(result), result.status !== 'ok');
-			} catch (err) {
-				log.warn('console tool failed', {tool: 'run_command', err: errClass(err)});
-				return text('The console command failed to run.', true);
+				for (const raw of lines) {
+					const line = typeof raw === 'string' ? raw.trim() : '';
+					if (skipReason === undefined && signal?.aborted) skipReason = 'not run: the call was aborted';
+					const left = started + CONSOLE_TIMEOUT_MS - now();
+					if (skipReason === undefined && left < 1000) skipReason = 'not run: the batch ran out of time';
+					if (skipReason !== undefined) {
+						outcomes.push({line, status: 'skipped', text: skipReason});
+						continue;
+					}
+					if (line === '' || line.includes('\0')) {
+						outcomes.push({line, status: 'invalid', text: 'The command is empty or invalid.'});
+						if (stopOnError) skipReason = 'not run: an earlier line failed';
+						continue;
+					}
+					const flagged = deps.flags?.take(line) ?? false;
+					let outcome: LineOutcome;
+					try {
+						const result = await bridge.run({
+							line,
+							caller: 'yena',
+							confirm: confirmWith(signal, flagged),
+							timeoutMs: Math.min(CONSOLE_TIMEOUT_MS, left),
+							...(signal && {signal}),
+						});
+						const made = outcomeOf(line, result);
+						outcome = made.outcome;
+						if (made.buffered) buffered++;
+					} catch (err) {
+						log.warn('console tool failed', {tool: 'run_command', err: errClass(err)});
+						outcome = {line, status: 'error', text: 'The console command failed to run.'};
+					}
+					outcomes.push(outcome);
+					if (outcome.status === 'aborted') skipReason = 'not run: the call was aborted';
+					else if (stopOnError && outcome.status !== 'ok') skipReason = 'not run: an earlier line failed';
+				}
 			} finally {
 				release?.();
 			}
+			const ran = outcomes.filter(o => o.status !== 'skipped').length;
+			log.debug('console tool', {tool: 'run_command', lines: lines.length, ran, buffered, stopped: ran < lines.length, ms: now() - started});
+			const failed = outcomes.some(o => o.status !== 'ok');
+			return text(single ? outcomes[0]!.text : formatBatchResult(outcomes), failed);
 		},
 		{annotations: {destructiveHint: true}},
 	);
 
-	return sdk.createSdkMcpServer({name: CONSOLE_SERVER_NAME, version: '1.0.0', tools: [listTool, runTool], timeout: CONSOLE_MCP_TIMEOUT_MS});
+	const readTool = sdk.tool(
+		'read_output',
+		COMMAND_TOOLS.read_output.description,
+		{
+			id: z.string().max(32),
+			from: z.number().int().min(1).optional(),
+			lines: z.number().int().min(1).max(READ_MAX_LINES).optional(),
+			grep: z.string().max(GREP_MAX_PATTERN).optional(),
+		},
+		async (args): Promise<ToolResult> => {
+			const started = now();
+			const mode = args.grep !== undefined ? 'grep' : 'range';
+			const stored = outputs.get(args.id);
+			const read = stored
+				? readOutput(stored, {
+						...(args.from !== undefined && {from: args.from}),
+						...(args.lines !== undefined && {lines: args.lines}),
+						...(args.grep !== undefined && {grep: args.grep}),
+					})
+				: {text: missingOutputText(args.id), isError: true};
+			log.debug('console tool', {tool: 'read_output', status: read.isError ? 'error' : 'ok', mode, returned: read.text.length, ms: now() - started});
+			return text(read.text, read.isError);
+		},
+		{annotations: {readOnlyHint: true}},
+	);
+
+	return sdk.createSdkMcpServer({name: CONSOLE_SERVER_NAME, version: '1.0.0', tools: [listTool, runTool, readTool], timeout: CONSOLE_MCP_TIMEOUT_MS});
 }

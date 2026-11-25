@@ -4,6 +4,7 @@ import {mkdir, mkdtemp, readFile, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
+import {z} from 'zod';
 import type {Command, CommandContext} from '../../../src/api.js';
 import {CHAT_DISALLOWED_TOOLS, CHAT_TOOLS} from '../src/policy.js';
 import type {ClaudeDeps} from '../src/commands.js';
@@ -752,7 +753,7 @@ test('chat with a Claude Code login: no credentials in the child env', async () 
 const consoleSdkFake = {
 	tool: ((name: string) => ({name})) as never,
 	createSdkMcpServer: ((o: {name: string}) => ({type: 'sdk', name: o.name})) as never,
-	z: {string: () => ({})} as never,
+	z: z as never,
 };
 
 for (const withBridge of [true, false]) {
