@@ -179,6 +179,11 @@ export const createClaudeProvider = (hub: SessionHub, deps: ClaudeDeps): ChatPro
 			if (keyOnlyFor(origin)) await requireCredential(credOpts, {apiKeyOnly: true});
 		},
 
+		openingModel: async req => {
+			const state = await store.read();
+			return req.model ?? state.chatModel ?? (req.fresh ? undefined : state.lastModel);
+		},
+
 		open: async (req: OpenRequest, io: OpenEnv): Promise<OpenedChat | undefined> => {
 			const keyOnly = keyOnlyFor(req.origin);
 			const state = await store.read();
