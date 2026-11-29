@@ -7,7 +7,7 @@ import {test} from 'node:test';
 import {z} from 'zod';
 import type {Command, CommandContext} from '../../../src/api.js';
 import {CHAT_DISALLOWED_TOOLS, CHAT_TOOLS} from '../src/policy.js';
-import type {ClaudeDeps} from '../src/commands.js';
+import {createClaude, type ClaudeDeps} from '../src/commands.js';
 import {shimClaude, type Props} from './helpers/claude-shim.js';
 import {resolvePaths} from '../src/config.js';
 import {checkCommandDocs} from '../src/kit.js';
@@ -928,4 +928,44 @@ test('a profile open through the provider runs locally with the profile prompt, 
 	assert.deepEqual(options.mcpServers, {});
 	const state = existsSync(join(s.dataDir, 'state.json')) ? JSON.parse(readFileSync(join(s.dataDir, 'state.json'), 'utf8')) : {};
 	assert.equal('lastSessionId' in state, false);
+});
+
+test('the opening model is the request model, then the chat setting, then the last model of a continued chat', async () => {
+	const dataDir = await mkdtemp(join(tmpdir(), 'claude-opening-'));
+	const {provider} = createClaude({dataDir, env: {}, loadQuery: async () => (() => { throw new Error('unused'); }) as unknown as QueryFn});
+	const hint = (req: {fresh: boolean; model?: string}) => provider.openingModel!({origin: 'user', ...req});
+	assert.equal(await hint({fresh: true}), undefined);
+	await writeFile(join(dataDir, 'state.json'), JSON.stringify({chatModel: 'opus', lastModel: 'sonnet'}));
+	assert.equal(await hint({fresh: true, model: 'haiku'}), 'haiku');
+	assert.equal(await hint({fresh: true}), 'opus');
+	await writeFile(join(dataDir, 'state.json'), JSON.stringify({lastModel: 'sonnet'}));
+	assert.equal(await hint({fresh: true}), undefined);
+	assert.equal(await hint({fresh: false}), 'sonnet');
+});
+
+test('the opening model reads no credential and survives a broken or unreadable state file', async () => {
+	const dataDir = await mkdtemp(join(tmpdir(), 'claude-opening-'));
+	const fake = fakeCredentials();
+	const {provider} = createClaude({dataDir, env: {}, vault: hostVault(fake), loadQuery: async () => (() => { throw new Error('unused'); }) as unknown as QueryFn});
+	const hint = (req: {fresh: boolean; model?: string}) => provider.openingModel!({origin: 'user', ...req});
+	await writeFile(join(dataDir, 'state.json'), JSON.stringify({chatModel: 'opus'}));
+	assert.equal(await hint({fresh: true}), 'opus');
+	assert.deepEqual(fake.calls, []);
+
+	await writeFile(join(dataDir, 'state.json'), '{not json');
+	const broken = await hint({fresh: false, model: 'haiku'}).catch(() => 'threw');
+	assert.ok(broken === undefined || broken === 'haiku', `got ${String(broken)}`);
+	assert.deepEqual(fake.calls, []);
+
+	await writeFile(join(dataDir, 'state.json'), JSON.stringify({chatModel: 42, lastModel: ['x']}));
+	const wrong = await hint({fresh: false}).catch(() => 'threw');
+	assert.ok(wrong === undefined || typeof wrong === 'string', `got ${String(wrong)}`);
+	assert.notEqual(wrong, 'threw');
+	assert.deepEqual(fake.calls, []);
+
+	const emptyDir = await mkdtemp(join(tmpdir(), 'claude-opening-'));
+	await mkdir(join(emptyDir, 'state.json'));
+	const other = createClaude({dataDir: emptyDir, env: {}, vault: hostVault(fake), loadQuery: async () => (() => { throw new Error('unused'); }) as unknown as QueryFn});
+	assert.notEqual(await other.provider.openingModel!({origin: 'user', fresh: false}).catch(() => 'threw'), 'threw');
+	assert.deepEqual(fake.calls, []);
 });

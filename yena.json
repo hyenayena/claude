@@ -1,6 +1,6 @@
 {
 	"name": "claude",
-	"version": "0.41.0",
+	"version": "0.41.1",
 	"description": "Claude Code integration",
 	"runtime": "node",
 	"entry": "src/index.ts",
@@ -16,7 +16,7 @@
 		},
 		"chat": {
 			"source": "chat",
-			"version": "^0.7.9"
+			"version": "^0.7.19"
 		},
 		"md": {
 			"source": "md",
