@@ -9,7 +9,7 @@ import {analyzeBash, bashRulesVerdict} from './bash-paths.js';
 import {unboundedSearch} from './bash-bounds.js';
 import {POLICY_ASK, POLICY_DENY, rulesDenied, scratchDenied} from './permission.js';
 
-const AUTH_FILE = /credentials\.json|\.claude\.json|config\/backups|accounts\.json|claude\/accounts\b|claude\/auth\.json/;
+const AUTH_FILE = /credentials\.json|\.claude\.json|config\/backups|accounts\.json|claude\/accounts(?![\w.-])|claude\/auth\.json/;
 
 const AGENT_VAR = /\bSSH_AUTH_SOCK\b|\bssh-add\b/;
 const usesAgent = (command: string, socket: string | undefined): boolean =>
@@ -161,13 +161,17 @@ export function createPolicyHook(scope: Scope, configDir?: string, hookOpts: Pol
 					hookOpts.bashTracker?.begin(input.tool_use_id);
 					return allow;
 				}
-				if (AUTH_FILE.test(command)) return denyWith(POLICY_DENY.authFiles);
-				if (scope.shellDenied?.some(s => command.includes(s))) return denyWith(POLICY_DENY.accountSecrets);
-				if (touchesHostState(command, scope, hookOpts.sandboxed === true)) return denyWith(POLICY_DENY.hostState);
+				const analysis = analyzeBash(command, typeof input.cwd === 'string' ? input.cwd : (scope.roots[0] ?? '/'));
+				// The sandbox denies reading these paths itself, so in it the checks look at the paths the command names, not at
+				// text it only carries (a heredoc for a task file, a test that mentions a file name); unparsed commands keep the text.
+				const named = hookOpts.sandboxed === true && !analysis.unparsed ? analysis.uses.map(u => u.path).join('\n') : command;
+				if (AUTH_FILE.test(named)) return denyWith(POLICY_DENY.authFiles);
+				if (scope.shellDenied?.some(s => named.includes(s))) return denyWith(POLICY_DENY.accountSecrets);
+				if (touchesHostState(named, scope, hookOpts.sandboxed === true)) return denyWith(POLICY_DENY.hostState);
 				if (!hookOpts.procHidden && PROC_ENV.test(command)) return denyWith(POLICY_DENY.procEnv);
 				if (usesAgent(command, scope.agentSocket)) return denyWith(POLICY_DENY.sshAgent);
-				if (projectData && command.includes(projectData)) return denyWith(POLICY_DENY.projectState);
-				const rules = await bashRulesVerdict(analyzeBash(command, typeof input.cwd === 'string' ? input.cwd : (scope.roots[0] ?? '/')), scope);
+				if (projectData && named.includes(projectData)) return denyWith(POLICY_DENY.projectState);
+				const rules = await bashRulesVerdict(analysis, scope, {sandboxed: hookOpts.sandboxed === true});
 				if (rules.decision === 'deny') return denyWith(rules.askWrite ? POLICY_DENY.rulesBashAsk : POLICY_DENY.rulesBash);
 				if (rules.decision !== 'ask' && unboundedSearch(command)) return denyWith(POLICY_DENY.unboundedSearch);
 				if (hookOpts.beforeBash) {

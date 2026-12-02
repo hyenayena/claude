@@ -194,6 +194,29 @@ describe('bashRulesVerdict', () => {
 		}
 	});
 
+	it('in the sandbox a read of a folder that holds closed files passes; a closed path, a write or no sandbox does not', async () => {
+		const sandboxed = async (command: string) => {
+			resetRulesCaches();
+			return (await bashRulesVerdict(analyzeBash(command, proj), scope, {sandboxed: true})).decision;
+		};
+		assert.equal(await sandboxed('grep -rn foo .'), 'ask', 'the folder holds an ask-read file, so the user is asked');
+		assert.equal(await run('grep -rn foo .'), 'deny');
+		for (const c of [
+			`for r in ${path.join(proj, 'src')} ${path.join(proj, 'src', 'sub')}; do git -C $r status --short; done`,
+			`df -h ${path.join(proj, 'src')}`,
+			'cd $TMPDIR/build && tar xzf pkg.tgz && ls out',
+			'Y=x; cat $Y/.env',
+			'myprog package.json',
+		]) {
+			assert.equal(await sandboxed(c), 'allow', c);
+			assert.notEqual(await run(c), 'allow', `${c} without the sandbox`);
+		}
+		assert.equal(await sandboxed(`git -C ${proj} status --short`), 'allow');
+		for (const c of ['cat .env', 'head -n 1 secrets/k', 'tar -czf a.tgz secrets', 'rm -rf src', 'echo x > secrets/new']) {
+			assert.equal(await sandboxed(c), 'deny', c);
+		}
+	});
+
 	it('deny write does not stop a read, and a read of an allowed path passes', async () => {
 		for (const c of ['cat scripts/x.sh', 'cat src/a.ts', 'ls scripts', 'git status', 'npm test', 'git log -- src/a.ts', 'cat notes/pub.md', 'find . -name x']) assert.equal(await run(c), 'allow', c);
 	});
