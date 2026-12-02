@@ -23,6 +23,7 @@ export type PermissionBridgeDeps = {
 	highlights?: (command: string) => Highlight[];
 	previewTimeoutMs?: number;
 	profile?: ProfileGuard;
+	sandboxed?: boolean;
 };
 
 type Opts = Parameters<CanUseTool>[2];
@@ -198,7 +199,7 @@ export function createChatCanUseTool(deps: PermissionBridgeDeps): CanUseTool {
 		if (input.dangerouslyDisableSandbox) {
 			return policyDeny('Bash', POLICY_DENY.background, 'sandbox override', b.id);
 		}
-		const rules = await bashRulesVerdict(analyzeBash(command, projectDir), scope);
+		const rules = await bashRulesVerdict(analyzeBash(command, projectDir), scope, {sandboxed: deps.sandboxed === true});
 		if (rules.decision === 'deny') return policyDeny('Bash', rules.askWrite ? POLICY_DENY.rulesBashAsk : POLICY_DENY.rulesBash, 'rules', b.id);
 		const rulesAsk = rules.decision === 'ask' || opts.decisionReason === POLICY_ASK.rulesBash;
 		const highlights = deps.highlights ? deps.highlights(command) : [];

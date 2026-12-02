@@ -450,6 +450,7 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 					consoleFlags,
 					preview: (tool, input, sc) => buildPreview(tool, input, sc),
 					highlights: bashHighlights,
+					...(box && {sandboxed: true}),
 				}),
 			}),
 			includePartialMessages: true,

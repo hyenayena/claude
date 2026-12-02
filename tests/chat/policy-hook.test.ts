@@ -443,3 +443,29 @@ test('the hook denies a recursive search without a limit and passes a bounded on
 	assert.equal(await decision('Bash', {command: 'grep -rn foo .'}), `deny:${POLICY_DENY.unboundedSearch}`);
 	assert.equal(await decision('Bash', {command: 'grep -rn foo . | head -40'}), 'pass');
 });
+
+test('in the sandbox the path checks look at the paths a command names, not at text it carries', async () => {
+	const boxed = createPolicyHook(buildScope(paths, path.join(tmp, 'home')), paths.configDir, {sandboxed: true, procHidden: true});
+	const verdict = async (command: string) => {
+		const out = (await boxed({hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: {command}, tool_use_id: 't', session_id: 's', transcript_path: '', cwd: projectDir} as never, 't', opts)) as {
+			hookSpecificOutput?: {permissionDecision?: string; permissionDecisionReason?: string};
+		};
+		const h = out.hookSpecificOutput;
+		return h ? `${h.permissionDecision}:${h.permissionDecisionReason}` : 'pass';
+	};
+	const note = path.join(projectDir, 'notes.md');
+	for (const command of [
+		`cat > ${note} <<'EOF'\nThe login lives in credentials.json and ~/.claude.json.\nEOF`,
+		`echo "see ${path.join(paths.configDir, 'backups')} in the docs" > ${note}`,
+	]) {
+		assert.equal(await verdict(command), 'pass', command);
+		assert.match(await decision('Bash', {command}), /^deny:/, `${command} without the sandbox`);
+	}
+	for (const command of [`cat ${path.join(paths.configDir, '.credentials.json')}`, 'cat ~/.claude.json', `ls ${path.join(paths.configDir, 'backups')}`]) {
+		assert.equal(await verdict(command), `deny:${POLICY_DENY.authFiles}`, command);
+	}
+	const doc = `sed -n 1,40p ${path.join(dataDir, 'md', 'architecture', 'claude', 'accounts.md')}`;
+	assert.equal(await verdict(doc), 'pass', 'a doc named accounts.md is not the accounts store');
+	assert.equal(await decision('Bash', {command: doc}), 'pass');
+	assert.match(await decision('Bash', {command: 'cat /data/claude/accounts/x'}), /^deny:/);
+});

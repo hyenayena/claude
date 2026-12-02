@@ -4,7 +4,8 @@ import path from 'node:path';
 import {resolveReal} from '../policy.js';
 import {entriesInside, type Expansion, INDEX_MAX_AGE_MS, RULES_FILE, rulesLists, rulesVerdict, type RulesScope} from '../deps/rules.js';
 
-export type BashUse = {path: string; mode: 'read' | 'write' | 'both'; own?: true};
+// unresolved: the token holds a variable, or is relative after a cd to a variable, so the path is a guess.
+export type BashUse = {path: string; mode: 'read' | 'write' | 'both'; own?: true; unresolved?: true};
 export type BashAnalysis = {uses: BashUse[]; unparsed: boolean};
 
 export const MAX_WORDS = 512;
@@ -267,13 +268,14 @@ function operands(args: string[]): string[] {
 	return out.filter(a => a !== '');
 }
 
-type Ctx = {uses: BashUse[]; commands: number; capped: boolean; cwd: string};
+type Ctx = {uses: BashUse[]; commands: number; capped: boolean; cwd: string; cwdUnknown?: boolean};
 
 function addUses(ctx: Ctx, tokens: string[], mode: BashUse['mode'], own?: true): void {
 	for (const t of tokens) {
 		if (foreign(t)) continue;
 		const p = toPath(t, ctx.cwd);
-		if (p !== undefined) ctx.uses.push({path: p, mode, ...(own && {own})});
+		const guess = t.includes('$') || (ctx.cwdUnknown === true && !t.startsWith('/') && !t.startsWith('~'));
+		if (p !== undefined) ctx.uses.push({path: p, mode, ...(own && {own}), ...(guess && {unresolved: true as const})});
 	}
 }
 
@@ -426,7 +428,10 @@ function simpleUses(ctx: Ctx, words: string[], depth: number): void {
 	if (prog === 'cd' || prog === 'pushd') {
 		const dir = operands(args)[0];
 		const p = dir === undefined ? undefined : toPath(dir, ctx.cwd);
-		if (p !== undefined && !dir?.includes('$')) ctx.cwd = p;
+		if (p !== undefined && !dir?.includes('$')) {
+			ctx.cwd = p;
+			if (dir?.startsWith('/') || dir?.startsWith('~')) ctx.cwdUnknown = false;
+		} else if (dir?.includes('$')) ctx.cwdUnknown = true;
 		return;
 	}
 	if (SHELLS.has(prog) || prog === 'eval') {
@@ -522,11 +527,17 @@ export function analyzeBash(command: string, cwd: string): BashAnalysis {
 
 export type BashRulesVerdict = {decision: 'allow' | 'ask' | 'deny'; path?: string; askWrite?: true};
 
-export async function bashRulesVerdict(analysis: BashAnalysis, scope: RulesScope): Promise<BashRulesVerdict> {
+// With the OS sandbox on, its deny entries close the paths themselves, so here the heuristic only has to catch what it is sure of:
+// reading a folder (git status, ls, grep -r over the repository root) is not refused for the closed files it holds, an unknown
+// program's arguments count as reads (the sandbox blocks writes to closed paths), and guessed paths are left out.
+// A closed path named directly and every explicit write are judged as without the sandbox.
+export async function bashRulesVerdict(analysis: BashAnalysis, scope: RulesScope, opts: {sandboxed?: boolean} = {}): Promise<BashRulesVerdict> {
 	let ask: string | undefined;
 	let expansion: Expansion | undefined;
+	const boxed = opts.sandboxed === true && !analysis.unparsed;
 	for (const use of analysis.uses) {
-		const mode = analysis.unparsed ? 'both' : use.mode;
+		if (boxed && use.unresolved) continue;
+		const mode = analysis.unparsed ? 'both' : boxed && use.mode === 'both' ? 'read' : use.mode;
 		const reads = mode !== 'write';
 		const writes = mode !== 'read';
 		// rm, mv and ln act on a symlink itself, which the resolved path below no longer names.
@@ -540,7 +551,7 @@ export async function bashRulesVerdict(analysis: BashAnalysis, scope: RulesScope
 		if (!isDir || (use.own && !analysis.unparsed)) continue;
 		expansion ??= await rulesLists(scope, {maxAgeMs: INDEX_MAX_AGE_MS});
 		const hit = (list: string[]): boolean => entriesInside(list, real).length > 0;
-		if (reads && hit(expansion.denyRead)) return {decision: 'deny', path: use.path};
+		if (reads && !(boxed && mode === 'read') && hit(expansion.denyRead)) return {decision: 'deny', path: use.path};
 		if (writes && (hit(expansion.denyRead) || hit(expansion.denyWrite))) return {decision: 'deny', path: use.path};
 		if (writes && hit(expansion.askWrite)) return {decision: 'deny', path: use.path, askWrite: true};
 		if (reads && hit(expansion.askRead)) ask ??= use.path;
