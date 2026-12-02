@@ -17,6 +17,7 @@ import {
 	resolvePaths,
 	runtimeInfo,
 	scrubChatEnv,
+	yenaSkills,
 	soulSection,
 } from '../src/config.js';
 import {buildChatSettings, CHAT_DISALLOWED_TOOLS, CHAT_TOOLS} from '../src/policy.js';
@@ -603,5 +604,20 @@ describe('restrictDataDirs', () => {
 		} finally {
 			rmSync(root, {recursive: true, force: true});
 		}
+	});
+});
+
+describe('yenaSkills', () => {
+	it('lists the hub skills with a SKILL.md, the hub commands and the kept built-in skills', () => {
+		const hub = mkdtempSync(path.join(tmpdir(), 'hub-'));
+		mkdirSync(path.join(hub, 'skills', 'security'), {recursive: true});
+		writeFileSync(path.join(hub, 'skills', 'security', 'SKILL.md'), 'x');
+		mkdirSync(path.join(hub, 'skills', 'synced'), {recursive: true});
+		mkdirSync(path.join(hub, 'commands'), {recursive: true});
+		writeFileSync(path.join(hub, 'commands', 'pipeline.md'), 'x');
+		writeFileSync(path.join(hub, 'commands', 'notes.txt'), 'x');
+		assert.deepEqual(yenaSkills({hubDir: hub}), ['claude-api', 'code-review', 'pipeline', 'security', 'security-review', 'simplify']);
+		assert.deepEqual(yenaSkills({hubDir: path.join(hub, 'missing')}), ['claude-api', 'code-review', 'security-review', 'simplify']);
+		rmSync(hub, {recursive: true, force: true});
 	});
 });

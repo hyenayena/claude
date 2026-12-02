@@ -80,6 +80,8 @@ test('the compact point defaults to a fixed size, "auto" leaves it to Claude Cod
 	assert.equal(tuningFromState({}).compactAt, COMPACT_AT_DEFAULT);
 	assert.equal(tuningFromState({chatCompactAt: 300_000}).compactAt, 300_000);
 	assert.equal('compactAt' in tuningFromState({chatCompactAt: 'auto'}), false);
+	assert.equal(tuningFromState({chatSkills: 'all'}).allSkills, true);
+	assert.equal('allSkills' in tuningFromState({}), false);
 	const opts = applyTuning({settings: {disableAllHooks: true}}, {compactAt: 100_000, hooks: true, fastMode: true});
 	assert.deepEqual(opts.settings, {disableAllHooks: false, fastMode: true, autoCompactWindow: 100_000});
 	assert.equal('autoCompactWindow' in (applyTuning({settings: {}}, {}).settings as object), false);

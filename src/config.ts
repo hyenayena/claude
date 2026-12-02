@@ -331,6 +331,29 @@ export function cliEnv(
 	return {...scrubChatEnv(base), CLAUDE_CONFIG_DIR: paths.configDir, DISABLE_AUTOUPDATER: '1'};
 }
 
+// The skill listing goes into every call: account and bundled skills yena has no use for cost about 4k tokens each time.
+export const KEPT_BUILTIN_SKILLS = ['code-review', 'simplify', 'security-review', 'claude-api'] as const;
+const SKILL_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+
+export function yenaSkills(paths: Pick<ClaudePaths, 'hubDir'>): string[] {
+	const names = new Set<string>(KEPT_BUILTIN_SKILLS);
+	const list = (dir: string): string[] => {
+		try {
+			return readdirSync(dir);
+		} catch {
+			return [];
+		}
+	};
+	for (const n of list(path.join(paths.hubDir, 'skills'))) {
+		if (SKILL_NAME.test(n) && lexists(path.join(paths.hubDir, 'skills', n, 'SKILL.md'))) names.add(n);
+	}
+	for (const n of list(path.join(paths.hubDir, 'commands'))) {
+		const stem = n.endsWith('.md') ? n.slice(0, -3) : '';
+		if (SKILL_NAME.test(stem)) names.add(stem);
+	}
+	return [...names].sort();
+}
+
 export function additionalDirsOf(paths: ClaudePaths): string[] {
 	return [paths.hubDir, paths.configDir, ...projectRoots(paths)];
 }
@@ -454,7 +477,7 @@ export function buildChatOptions(p: {
 		},
 		tuning,
 	);
-	if (!profile) return tuned;
+	if (!profile) return tuning?.allSkills ? tuned : {...tuned, skills: yenaSkills(p.paths)};
 	return {
 		...tuned,
 		mcpServers: {},
