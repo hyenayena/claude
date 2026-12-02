@@ -20,6 +20,7 @@ import {ROUTER_SYSTEM} from './chat/router.js';
 import type {AutoMode} from './chat/auto-mode.js';
 import type {SandboxSettings} from './chat/sandbox.js';
 import {cliTmpOf} from './chat/shell-tmp.js';
+import {moduleSkillNames, moduleSkillsDir} from './module-skills.js';
 import {ensureHub, HUB_DIRS, hubDirFor} from './deps/md.js';
 import {loadAccountSecretPaths, type AccountSecretPaths} from './deps/account.js';
 import {loadProjectAccess, type ProjectAccessReader} from './deps/project.js';
@@ -335,8 +336,8 @@ export function cliEnv(
 export const KEPT_BUILTIN_SKILLS = ['code-review', 'simplify', 'security-review', 'claude-api'] as const;
 const SKILL_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
-export function yenaSkills(paths: Pick<ClaudePaths, 'hubDir'>): string[] {
-	const names = new Set<string>(KEPT_BUILTIN_SKILLS);
+export function yenaSkills(paths: Pick<ClaudePaths, 'hubDir'> & Partial<Pick<ClaudePaths, 'dataDir'>>): string[] {
+	const names = new Set<string>([...KEPT_BUILTIN_SKILLS, ...(paths.dataDir ? moduleSkillNames(paths.dataDir) : [])]);
 	const list = (dir: string): string[] => {
 		try {
 			return readdirSync(dir);
@@ -477,7 +478,11 @@ export function buildChatOptions(p: {
 		},
 		tuning,
 	);
-	if (!profile) return tuning?.allSkills ? tuned : {...tuned, skills: yenaSkills(p.paths)};
+	if (!profile) {
+		const plugin = moduleSkillNames(p.paths.dataDir).length > 0 ? [{type: 'local' as const, path: moduleSkillsDir(p.paths.dataDir)}] : [];
+		const withPlugin = plugin.length > 0 ? {...tuned, plugins: [...(tuned.plugins ?? []), ...plugin]} : tuned;
+		return tuning?.allSkills ? withPlugin : {...withPlugin, skills: yenaSkills(p.paths)};
+	}
 	return {
 		...tuned,
 		mcpServers: {},
