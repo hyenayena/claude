@@ -139,7 +139,7 @@ test('the hook denies Bash commands that read process environments', async () =>
 	for (const command of ['cat /proc/1/environ', "tr '\\0' '\\n' < /proc/self/environ", 'for p in /proc/*; do cat $p/environ; done']) {
 		assert.equal(await decision('Bash', {command}), `deny:${POLICY_DENY.procEnv}`, command);
 	}
-	for (const command of ['cat /proc/cpuinfo', 'echo environment', 'grep -r environment src']) {
+	for (const command of ['cat /proc/cpuinfo', 'echo environment', 'grep -rl environment src']) {
 		assert.equal(await decision('Bash', {command}), 'pass', command);
 	}
 });
@@ -437,4 +437,9 @@ test('the hook allows the own scratch and points shared tmp denials at it', asyn
 	assert.equal(await ask('Read', {file_path: '/etc/passwd'}), `deny:${POLICY_DENY.outside}`);
 	assert.equal(await decision('Write', {file_path: path.join(sessionTmp, 'n.txt'), content: 'x'}), `deny:${POLICY_DENY.outside}`);
 	assert.equal(await decision('Read', {file_path: '/tmp/n.txt'}), `deny:${POLICY_DENY.outside}`);
+});
+
+test('the hook denies a recursive search without a limit and passes a bounded one', async () => {
+	assert.equal(await decision('Bash', {command: 'grep -rn foo .'}), `deny:${POLICY_DENY.unboundedSearch}`);
+	assert.equal(await decision('Bash', {command: 'grep -rn foo . | head -40'}), 'pass');
 });

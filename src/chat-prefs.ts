@@ -10,8 +10,14 @@ export const OUTPUT_STYLES = ['Explanatory', 'Learning'] as const;
 export type Effort = (typeof EFFORTS)[number];
 export type OutputStyle = (typeof OUTPUT_STYLES)[number];
 
+// Claude Code compacts only near the model's window (1M on Opus), so long chats reread up to 800K tokens on every call.
+export const COMPACT_AT_DEFAULT = 160_000;
+export const COMPACT_AT_VALUES = [100_000, 160_000, 200_000, 300_000, 500_000] as const;
+export const isCompactAt = (v: unknown): v is number => COMPACT_AT_VALUES.includes(v as (typeof COMPACT_AT_VALUES)[number]);
+
 export type ChatTuning = {
 	effort?: Effort;
+	compactAt?: number;
 	thinking?: 'disabled';
 	fastMode?: true;
 	outputStyle?: OutputStyle;
@@ -78,6 +84,7 @@ export function tuningFromState(state: ClaudeState): ChatTuning {
 		...(state.chatOutputStyle && {outputStyle: state.chatOutputStyle}),
 		...(state.chatMcp === 'off' && {noMcp: true as const}),
 		...(state.chatHooks === 'on' && {hooks: true as const}),
+		...(state.chatCompactAt !== 'auto' && {compactAt: state.chatCompactAt ?? COMPACT_AT_DEFAULT}),
 	};
 }
 
@@ -91,12 +98,13 @@ export function applyTuning(options: Options, tuning: ChatTuning | undefined): O
 	if (!tuning) return next;
 	if (tuning.effort) next.effort = tuning.effort;
 	if (tuning.thinking === 'disabled') next.thinking = {type: 'disabled'};
-	if (tuning.fastMode || tuning.outputStyle) {
-		const base = typeof options.settings === 'object' && options.settings !== null ? options.settings : {};
+	if (tuning.fastMode || tuning.outputStyle || tuning.compactAt !== undefined) {
+		const base = typeof next.settings === 'object' && next.settings !== null ? next.settings : {};
 		next.settings = {
 			...base,
 			...(tuning.fastMode && {fastMode: true}),
 			...(tuning.outputStyle && {outputStyle: tuning.outputStyle}),
+			...(tuning.compactAt !== undefined && {autoCompactWindow: tuning.compactAt}),
 		};
 	}
 	return next;
@@ -118,6 +126,7 @@ type PrefKey =
 	| 'chatOutputStyle'
 	| 'chatMcp'
 	| 'chatHooks'
+	| 'chatCompactAt'
 	| 'chatRouter'
 	| 'chatClassifier'
 	| (typeof TIER_STATE_KEYS)[Tier]['model']
@@ -160,6 +169,11 @@ const MCP_OPTIONS: SettingOption[] = [
 const HOOK_OPTIONS: SettingOption[] = [
 	{value: '', label: 'Off'},
 	{value: 'on', label: 'On', description: 'hooks from settings files run (yena\'s path policy stays)'},
+];
+const COMPACT_OPTIONS: SettingOption[] = [
+	{value: '', label: `${COMPACT_AT_DEFAULT / 1000}k`, description: 'default'},
+	...COMPACT_AT_VALUES.filter(v => v !== COMPACT_AT_DEFAULT).map(v => ({value: String(v), label: `${v / 1000}k`})),
+	{value: 'auto', label: 'Model window', description: "Claude Code's own point, near the model's window"},
 ];
 const ROUTER_OPTIONS: SettingOption[] = [
 	{value: '', label: 'Off'},
@@ -291,6 +305,18 @@ export function chatSettings(
 			options: HOOK_OPTIONS,
 			parse: v => fromOptions<'on'>(HOOK_OPTIONS, v),
 			show: s => s.chatHooks ?? '',
+		},
+		{
+			key: 'chatCompactAt',
+			label: 'Compact at',
+			description: 'Context size in tokens at which the chat and its agents compact their history; a smaller one costs fewer tokens per call',
+			newChatsOnly: true,
+			options: COMPACT_OPTIONS,
+			parse: v => {
+				const picked = fromOptions<string>(COMPACT_OPTIONS, v);
+				return picked === undefined || picked === 'auto' ? picked : Number(picked);
+			},
+			show: s => (s.chatCompactAt === undefined ? '' : String(s.chatCompactAt)),
 		},
 	];
 	return specs.map(spec => ({

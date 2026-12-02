@@ -140,6 +140,7 @@ const outcomeOf = (req: PermissionRequest, d: PermissionDecision): AuditEntry['o
 };
 
 const MAX_CONTEXT = 100_000_000;
+const COLD_CACHE_MIN = 20_000;
 const CONTEXT_USAGE_MS = 3000;
 
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined);
@@ -195,6 +196,8 @@ export class ChatSession implements ChatController, PermissionPrompter {
 	private holds = 0;
 	private readonly meter = new UsageMeter();
 	private turnUsageFrom: ChatUsage | undefined;
+	private turnPeak = 0;
+	private turnColdCache: boolean | undefined;
 	private stats: TurnStats | undefined;
 	private turnClockStart = 0;
 	private _context: ContextInfo | undefined;
@@ -401,6 +404,8 @@ export class ChatSession implements ChatController, PermissionPrompter {
 		this.setState('running');
 		this.turnStartedAt = Date.now();
 		this.turnUsageFrom = this.usage;
+		this.turnPeak = 0;
+		this.turnColdCache = undefined;
 		this.stats = new TurnStats();
 		this.turnClockStart = this.clock.now();
 		this.log.info('turn started', {chars: text.length, contextChars: context?.length ?? 0, time: time !== undefined});
@@ -754,6 +759,8 @@ export class ChatSession implements ChatController, PermissionPrompter {
 		this.setState('running');
 		this.turnStartedAt = Date.now();
 		this.turnUsageFrom = this.usage;
+		this.turnPeak = 0;
+		this.turnColdCache = undefined;
 		this.stats = new TurnStats();
 		this.turnClockStart = this.clock.now();
 		this.log.info('turn started', {origin: 'claude-code'});
@@ -984,9 +991,23 @@ export class ChatSession implements ChatController, PermissionPrompter {
 		this.log.info('turn ended', {
 			outcome,
 			ms: Date.now() - this.turnStartedAt,
-			...(main && main.calls > 0 && {calls: main.calls, cacheWrite: main.cacheWrite, cacheRead: main.cacheRead, output: main.output}),
+			...(main &&
+				main.calls > 0 && {
+					calls: main.calls,
+					inputTokens: main.input,
+					cacheWrite: main.cacheWrite,
+					cacheRead: main.cacheRead,
+					outputTokens: main.output,
+					contextPeak: this.turnPeak,
+					...(this.turnColdCache && {coldCache: true}),
+				}),
 			...(agents &&
-				agents.calls > 0 && {agentCalls: agents.calls, agentCacheWrite: agents.cacheWrite, agentCacheRead: agents.cacheRead, agentOutput: agents.output}),
+				agents.calls > 0 && {
+					agentCalls: agents.calls,
+					agentCacheWrite: agents.cacheWrite,
+					agentCacheRead: agents.cacheRead,
+					agentOutputTokens: agents.output,
+				}),
 			...(failure !== undefined && {failure}),
 			...(error !== undefined && failure === undefined && {reason: clip(this.opts.redact(error))}),
 		});
@@ -1025,7 +1046,16 @@ export class ChatSession implements ChatController, PermissionPrompter {
 		const last = this.meter.lastMain;
 		if (!last || last === this.lastContextMain) return;
 		this.lastContextMain = last;
+		this.noteTurnContext(last.context);
 		this.setContext(last.context, this.contextLimit);
+	}
+
+	// A turn whose first main call reads nothing from the cache rewrote its whole history (a resume after the cache expired).
+	private noteTurnContext(context: number): void {
+		const from = this.turnUsageFrom;
+		if (!from) return;
+		this.turnPeak = Math.max(this.turnPeak, context);
+		if (this.turnColdCache === undefined) this.turnColdCache = this.meter.total.main.cacheRead === from.main.cacheRead && context >= COLD_CACHE_MIN;
 	}
 
 	private async refreshContext(handle: Handle): Promise<void> {

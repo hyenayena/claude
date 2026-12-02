@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import type {Logger} from '../../../src/api.js';
-import {chatSettings, livePatch, withPatch} from '../src/chat-prefs.js';
+import {applyTuning, chatSettings, COMPACT_AT_DEFAULT, livePatch, tuningFromState, withPatch} from '../src/chat-prefs.js';
 import type {ClaudeState} from '../src/types.js';
 
 test('livePatch maps settings values to live changes', () => {
@@ -74,4 +74,26 @@ test('router, classifier and tier settings store only what they mean and show th
 	assert.equal(await by('tierLightModel').get(), 'haiku');
 	assert.equal(await by('tierMaxEffort').get(), 'high');
 	assert.deepEqual(live, [], 'router settings need no live patch');
+});
+
+test('the compact point defaults to a fixed size, "auto" leaves it to Claude Code, and it reaches the settings', async () => {
+	assert.equal(tuningFromState({}).compactAt, COMPACT_AT_DEFAULT);
+	assert.equal(tuningFromState({chatCompactAt: 300_000}).compactAt, 300_000);
+	assert.equal('compactAt' in tuningFromState({chatCompactAt: 'auto'}), false);
+	const opts = applyTuning({settings: {disableAllHooks: true}}, {compactAt: 100_000, hooks: true, fastMode: true});
+	assert.deepEqual(opts.settings, {disableAllHooks: false, fastMode: true, autoCompactWindow: 100_000});
+	assert.equal('autoCompactWindow' in (applyTuning({settings: {}}, {}).settings as object), false);
+
+	const state: ClaudeState = {};
+	const log = {error() {}, warn() {}, info() {}, debug() {}, child: () => log, addRedactor() {}} as unknown as Logger;
+	const store = {read: async () => ({...state}), update: async (p: Partial<ClaudeState>) => void Object.assign(state, p)};
+	const setting = chatSettings(store, () => true, log).find(s => s.key === 'chatCompactAt')!;
+	assert.equal(await setting.get(), '');
+	await setting.set('200000');
+	assert.equal(state.chatCompactAt, 200_000);
+	await setting.set('auto');
+	assert.equal(state.chatCompactAt, 'auto');
+	await setting.set('');
+	assert.equal(state.chatCompactAt, undefined);
+	await assert.rejects(Promise.resolve(setting.set('123')), /Unknown option/);
 });

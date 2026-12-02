@@ -40,6 +40,7 @@ export type ClaudeState = {
 	chatInputMode?: 'vim';
 	chatMcp?: 'off';
 	chatHooks?: 'on';
+	chatCompactAt?: number | 'auto';
 	chatKeepRunning?: 'on';
 	chatRouter?: 'on';
 	chatClassifier?: 'off';
