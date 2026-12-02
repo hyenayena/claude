@@ -297,11 +297,11 @@ describe('ask policy snapshot', () => {
 describe('chat static policy', () => {
 	it('lists the chat tools and disables the rest', () => {
 		assert.deepEqual(CHAT_TOOLS, [
-			'Read', 'Glob', 'Grep', 'Bash', 'Edit', 'Write', 'AskUserQuestion', 'Agent', 'SendMessage', 'Skill', 'TodoWrite', 'WebFetch', 'WebSearch', 'ExitPlanMode',
+			'Read', 'Glob', 'Grep', 'Bash', 'Edit', 'Write', 'AskUserQuestion', 'Agent', 'SendMessage', 'Skill', 'ToolSearch', 'TodoWrite', 'WebFetch', 'WebSearch', 'ExitPlanMode',
 			'TaskStop', 'TaskCreate', 'TaskUpdate', 'TaskGet', 'TaskList', 'TaskOutput', 'BashOutput', 'KillShell',
 		]);
 		for (const t of ['TaskCreate', 'TaskUpdate', 'TaskGet', 'TaskList']) assert.ok(DISALLOWED_TOOLS.includes(t), `ask mode: ${t}`);
-		for (const t of ['NotebookEdit', 'EnterPlanMode', 'Monitor', 'ToolSearch']) {
+		for (const t of ['NotebookEdit', 'EnterPlanMode', 'Monitor']) {
 			assert.ok(CHAT_DISALLOWED_TOOLS.includes(t), t);
 		}
 		for (const t of CHAT_TOOLS) assert.ok(!CHAT_DISALLOWED_TOOLS.includes(t), t);

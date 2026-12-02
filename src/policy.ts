@@ -42,6 +42,7 @@ export const CHAT_TOOLS = [
 	'Agent',
 	'SendMessage',
 	'Skill',
+	'ToolSearch',
 	'TodoWrite',
 	'WebFetch',
 	'WebSearch',
@@ -61,7 +62,6 @@ export const CHAT_DISALLOWED_TOOLS = [
 	'SlashCommand',
 	'EnterPlanMode',
 	'Monitor',
-	'ToolSearch',
 ];
 
 export const MAX_TURNS = 20;

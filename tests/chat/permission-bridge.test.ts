@@ -482,10 +482,11 @@ test('Agent and SendMessage are allowed without a prompt; isolated agents are de
 	assert.equal(prompter.requests.length, 0);
 });
 
-test('Skill, TodoWrite and WebSearch run without asking', async () => {
+test('Skill, ToolSearch, TodoWrite and WebSearch run without asking', async () => {
 	const {call, prompter} = setup();
 	for (const [name, input] of [
 		['Skill', {skill: 'pipeline'}],
+		['ToolSearch', {query: 'select:mcp__docs__read'}],
 		['TodoWrite', {todos: []}],
 		['WebSearch', {query: 'ink 8 release'}],
 	] as const) {
@@ -505,7 +506,7 @@ test('TaskCreate and TaskUpdate run without asking, and only those two names', a
 		assert.deepEqual((r as {updatedInput?: unknown}).updatedInput, input);
 	}
 	assert.equal(prompter.requests.length, 0);
-	for (const name of ['TaskCreate2', 'taskcreate', 'TaskUpdate ', 'TaskDelete', 'TaskStopAll', 'NotebookEdit', 'EnterPlanMode', 'Monitor', 'ToolSearch', 'Task_Update']) {
+	for (const name of ['TaskCreate2', 'taskcreate', 'TaskUpdate ', 'TaskDelete', 'TaskStopAll', 'NotebookEdit', 'EnterPlanMode', 'Monitor', 'Task_Update']) {
 		const r = await call(name, {});
 		assert.equal(r?.behavior, 'deny', name);
 	}

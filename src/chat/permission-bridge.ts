@@ -452,6 +452,7 @@ export function createChatCanUseTool(deps: PermissionBridgeDeps): CanUseTool {
 			case 'BashOutput':
 			case 'KillShell':
 			case 'Skill':
+			case 'ToolSearch':
 			case 'TodoWrite':
 			case 'WebSearch':
 				return {behavior: 'allow', updatedInput: input, toolUseID: opts.toolUseID};

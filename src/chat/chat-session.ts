@@ -43,6 +43,8 @@ export type ChatSessionOptions = {
 	route?: (p: {text: string; signal: AbortSignal; cache: CacheInfo; started: () => void}) => Promise<RouteResult | undefined>;
 	routeGuardMs?: number;
 	onReset?: () => void;
+	// Runs once on a fresh Claude Code process before its first message goes in; the messages wait for it (at most PREPARE_MS).
+	prepare?: () => Promise<void>;
 };
 
 export type RouteApply = {model?: string | null; effort?: Effort | null};
@@ -50,6 +52,7 @@ export type RouteResult = {apply?: RouteApply; info?: RouteInfo; previous?: Tier
 
 export const ROUTE_GUARD_MS = 10_000;
 const ROUTE_APPLY_MS = 3_000;
+export const PREPARE_MS = 3_000;
 
 const within = <T>(p: Promise<T>, ms: number, signal?: AbortSignal): Promise<T> =>
 	new Promise<T>((resolve, reject) => {
@@ -95,6 +98,7 @@ type Handle = {
 	q: ReturnType<ChatQueryFn>;
 	input: InputQueue<SDKUserMessage>;
 	ac: AbortController;
+	held?: SDKUserMessage[];
 };
 
 type Pending = {outcome: TurnOutcome; error?: string};
@@ -526,7 +530,7 @@ export class ChatSession implements ChatController, PermissionPrompter {
 	}
 
 	private pushUser(handle: Handle, text: string, command: boolean, priority?: 'next', lead: string[] = []): void {
-		handle.input.push({
+		const message: SDKUserMessage = {
 			...(priority && {priority}),
 			type: 'user',
 			message: {role: 'user', content: lead.length > 0 ? [...lead.map(t => ({type: 'text' as const, text: t})), {type: 'text' as const, text}] : text},
@@ -535,7 +539,28 @@ export class ChatSession implements ChatController, PermissionPrompter {
 			session_id: this._sessionId ?? '',
 			origin: {kind: 'human'},
 			...(!command && text.startsWith('/') && {client_composed: true as const}),
-		});
+		};
+		if (handle.held) handle.held.push(message);
+		else handle.input.push(message);
+	}
+
+	private prepareHandle(handle: Handle, prepare: () => Promise<void>): void {
+		handle.held = [];
+		const release = (): void => {
+			const held = handle.held ?? [];
+			handle.held = undefined;
+			if (this.lost(handle)) return;
+			for (const m of held) handle.input.push(m);
+		};
+		let run: Promise<void>;
+		try {
+			run = prepare();
+		} catch (err) {
+			run = Promise.reject(err);
+		}
+		within(run, PREPARE_MS, handle.ac.signal)
+			.catch(err => this.log.info('session prepare skipped', {errClass: errClass(err)}))
+			.finally(release);
 	}
 
 	private limitTurn(kind: FailureKind): void {
@@ -739,6 +764,7 @@ export class ChatSession implements ChatController, PermissionPrompter {
 		const q = this.opts.query({prompt: input, options});
 		const handle: Handle = {q, input, ac};
 		this.handle = handle;
+		if (this.opts.prepare) this.prepareHandle(handle, this.opts.prepare);
 		void this.pump(handle);
 		this.fetchCommands(handle);
 		return handle;
