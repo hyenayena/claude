@@ -72,7 +72,8 @@ export type EngineDeps = {
 	redactExtra?: (text: string) => string;
 };
 
-export const IDLE_CLOSE_MS = 15_000;
+// Every respawn resumes the session and appends the sandbox, skill and MCP notes to its history again.
+export const IDLE_CLOSE_MS = 5 * 60_000;
 
 export type EngineIo = {
 	commandBridge?: CommandBridge;

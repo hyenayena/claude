@@ -25,7 +25,7 @@ const agent = (dir: string, file: string, head: string, body = 'Do the work.') =
 
 test('a fixed tier becomes a definition with the map model and effort; tools in both list forms', async () => {
 	const {project, user} = dirs();
-	agent(project, 'reviewer.md', 'name: reviewer\ndescription: Reviews code\nmodel: strong\neffort: low\ncolor: red\ntools: Read, Grep, Bash(git:*)\ndisallowedTools: [Write, "Edit"]\nmaxTurns: 20\nmemory: project\nbackground: true\nskills: [lint]');
+	agent(project, 'reviewer.md', 'name: reviewer\ndescription: Reviews code\nmodel: strong\neffort: low\ncolor: red\ntools: Read, Grep, Bash(git:*)\ndisallowedTools: [Write, "Edit"]\nmaxTurns: 20\nautoCompactWindow: 120000\nomitClaudeMd: true\nmemory: project\nbackground: true\nskills: [lint]');
 	agent(user, 'helper.md', 'description: "Helps"\nmodel: light', 'Help out.');
 	const log = makeFakeLog();
 	const map = tierMapFromState({tierStrongModel: 'fable', tierStrongEffort: 'xhigh'});
@@ -39,6 +39,8 @@ test('a fixed tier becomes a definition with the map model and effort; tools in 
 		disallowedTools: ['Write', 'Edit'],
 		skills: ['lint'],
 		maxTurns: 20,
+		autoCompactWindow: 120_000,
+		omitClaudeMd: true,
 		memory: 'project',
 		background: true,
 	});
@@ -58,6 +60,8 @@ test('ranges get a definition at their default; concrete models and skipped file
 		['multi.md', 'name: secret-multi\ndescription: |\n  long\nmodel: max', 'yaml'],
 		['list.md', 'name: secret-list\ndescription: d\nmodel: max\ntools:\n  - Read', 'yaml'],
 		['value.md', 'name: secret-value\ndescription: d\nmodel: max\nmaxTurns: 5000', 'value'],
+		['compact.md', 'name: secret-compact\ndescription: d\nmodel: max\nautoCompactWindow: 500', 'value'],
+		['omit.md', 'name: secret-omit\ndescription: d\nmodel: max\nomitClaudeMd: yes', 'value'],
 		['badtool.md', 'name: secret-badtool\ndescription: d\nmodel: max\ntools: Read; rm -rf', 'value'],
 		['nodesc.md', 'name: secret-nodesc\nmodel: max', 'missing'],
 	];
@@ -73,7 +77,7 @@ test('ranges get a definition at their default; concrete models and skipped file
 	}
 	assert.deepEqual(await readAgentFile(path.join(project, 'big.md')), {skip: 'size'});
 	const reasons = log.records.filter(r => r.msg === 'agent definition skipped').map(r => r.fields.reason).sort();
-	assert.deepEqual(reasons, ['key', 'key', 'key', 'key', 'missing', 'size', 'value', 'value', 'yaml', 'yaml']);
+	assert.deepEqual(reasons, ['key', 'key', 'key', 'key', 'missing', 'size', 'value', 'value', 'value', 'value', 'yaml', 'yaml']);
 	assert.ok(!serialized(log).includes('secret'), 'no agent names in the log');
 	const ranged = await readAgentFile(path.join(project, 'ranged.md'));
 	assert.ok('file' in ranged && ranged.file.tier?.low === 'light' && ranged.file.tier.high === 'strong' && ranged.file.tier.default === 'strong');

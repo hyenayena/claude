@@ -73,6 +73,15 @@ describe('buildEnv', () => {
 		assert.equal(env.TZ, currentTimeZone());
 	});
 
+	it('caps Bash and Read output unless the user set the caps', () => {
+		const env = buildEnv({PATH: ''}, paths, oauth);
+		assert.equal(env.BASH_MAX_OUTPUT_LENGTH, '15000');
+		assert.equal(env.CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS, '12000');
+		const own = buildEnv({PATH: '', BASH_MAX_OUTPUT_LENGTH: '40000'}, paths, oauth);
+		assert.equal(own.BASH_MAX_OUTPUT_LENGTH, '40000');
+		assert.equal(scrubChatEnv(env).CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS, '12000');
+	});
+
 	it('replaces any TZ in the base environment with the current zone', () => {
 		for (const hostile of ['../x', 'Europe/Kyiv\nX=1', ':UTC', '']) {
 			assert.equal(buildEnv({TZ: hostile, PATH: ''}, paths, oauth).TZ, currentTimeZone(), JSON.stringify(hostile));

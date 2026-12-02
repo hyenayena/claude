@@ -1,7 +1,7 @@
 import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import type {Logger} from '../../../src/api.js';
-import {isEffort, isOutputStyle} from './chat-prefs.js';
+import {isCompactAt, isEffort, isOutputStyle} from './chat-prefs.js';
 import {isTierModel, TIER_STATE_KEYS} from './chat/tiers.js';
 import {TIERS} from './deps/chat.js';
 import {atomicWriteFile} from './fsutil.js';
@@ -35,6 +35,7 @@ const sanitize = (raw: unknown): ClaudeState => {
 	if (r.chatInputMode === 'vim') state.chatInputMode = 'vim';
 	if (r.chatMcp === 'off') state.chatMcp = 'off';
 	if (r.chatHooks === 'on') state.chatHooks = 'on';
+	if (r.chatCompactAt === 'auto' || isCompactAt(r.chatCompactAt)) state.chatCompactAt = r.chatCompactAt;
 	if (r.chatKeepRunning === 'on') state.chatKeepRunning = 'on';
 	if (r.chatRouter === 'on') state.chatRouter = 'on';
 	if (r.chatClassifier === 'off') state.chatClassifier = 'off';

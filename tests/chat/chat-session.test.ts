@@ -1339,6 +1339,38 @@ test('a turn logs its token counts, subagents apart', async () => {
 	assert.equal(session.usage.agents.output, 10);
 });
 
+test('a turn logs its output tokens, context peak and a cold cache', async () => {
+	const {session, queries, log} = setup();
+	session.send('x');
+	const cold = {input_tokens: 2, cache_creation_input_tokens: 50_000, cache_read_input_tokens: 0, output_tokens: 7};
+	const warm = {input_tokens: 3, cache_creation_input_tokens: 1_000, cache_read_input_tokens: 50_000, output_tokens: 9};
+	queries[0]?.emit({type: 'assistant', parent_tool_use_id: null, message: {id: 'm1', usage: cold, content: []}});
+	queries[0]?.emit({type: 'assistant', parent_tool_use_id: null, message: {id: 'm2', usage: warm, content: []}});
+	queries[0]?.emit({type: 'assistant', parent_tool_use_id: 'toolu_1', message: {id: 'm3', usage: warm, content: []}});
+	queries[0]?.emit(ok());
+	await tick();
+	const ended = log.records.find(r => r.msg === 'turn ended')!;
+	assert.equal(ended.fields['inputTokens'], 5);
+	assert.equal(ended.fields['outputTokens'], 16);
+	assert.equal(ended.fields['contextPeak'], 51_003);
+	assert.equal(ended.fields['coldCache'], true);
+	assert.equal(ended.fields['agentOutputTokens'], 9);
+	assert.equal('output' in ended.fields, false);
+	session.close();
+});
+
+test('a turn whose first call reads the cache is not cold', async () => {
+	const {session, queries, log} = setup();
+	session.send('x');
+	const warm = {input_tokens: 3, cache_creation_input_tokens: 1_000, cache_read_input_tokens: 50_000, output_tokens: 9};
+	queries[0]?.emit({type: 'assistant', parent_tool_use_id: null, message: {id: 'm1', usage: warm, content: []}});
+	queries[0]?.emit(ok());
+	await tick();
+	const ended = log.records.find(r => r.msg === 'turn ended')!;
+	assert.equal('coldCache' in ended.fields, false);
+	session.close();
+});
+
 const finishTurn = async (q: FakeQuery | undefined): Promise<void> => {
 	q?.emit(init());
 	q?.emit(ok());

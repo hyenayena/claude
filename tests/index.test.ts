@@ -30,7 +30,7 @@ test('ping prints pong', async () => {
 test('no subcommand shows core help, or throws the usage error without it', async () => {
 	const {command, ctx} = await setup();
 	await assert.rejects(async () => command.run([], ctx), {
-		message: 'Usage: claude <ping|memory|code|tier|auth|help>',
+		message: 'Usage: claude <ping|memory|code|tier|usage|auth|help>',
 	});
 	const paths: (string[] | undefined)[] = [];
 	await command.run([], {...ctx, showHelp: path => paths.push(path)});

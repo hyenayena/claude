@@ -8,6 +8,8 @@ import {parseTierModel, type TierMap, type TierSpec} from './tiers.js';
 export const MAX_AGENT_FILES = 100;
 export const MAX_DEFINITIONS = 50;
 export const MAX_AGENT_BYTES = 64 * 1024;
+const MIN_AGENT_COMPACT = 20_000;
+const MAX_AGENT_COMPACT = 1_000_000;
 
 export type SkipReason = 'size' | 'yaml' | 'key' | 'value' | 'missing';
 
@@ -21,6 +23,8 @@ export type AgentFile = {
 	disallowedTools?: string[];
 	skills?: string[];
 	maxTurns?: number;
+	autoCompactWindow?: number;
+	omitClaudeMd?: boolean;
 	memory?: 'user' | 'project' | 'local';
 	background?: boolean;
 };
@@ -128,6 +132,16 @@ export async function readAgentFile(file: string): Promise<{file: AgentFile} | {
 				out.maxTurns = n;
 				break;
 			}
+			case 'autocompactwindow': {
+				const n = /^\d{1,7}$/.test(value) ? Number(value) : NaN;
+				if (!Number.isInteger(n) || n < MIN_AGENT_COMPACT || n > MAX_AGENT_COMPACT) return {skip: 'value'};
+				out.autoCompactWindow = n;
+				break;
+			}
+			case 'omitclaudemd':
+				if (value !== 'true' && value !== 'false') return {skip: 'value'};
+				out.omitClaudeMd = value === 'true';
+				break;
 			case 'memory':
 				if (value !== 'user' && value !== 'project' && value !== 'local') return {skip: 'value'};
 				out.memory = value;
@@ -194,6 +208,8 @@ export async function buildAgentDefinitions(p: {dirs: readonly string[]; map: Ti
 				...(a.disallowedTools && {disallowedTools: a.disallowedTools}),
 				...(a.skills && {skills: a.skills}),
 				...(a.maxTurns !== undefined && {maxTurns: a.maxTurns}),
+				...(a.autoCompactWindow !== undefined && {autoCompactWindow: a.autoCompactWindow}),
+				...(a.omitClaudeMd !== undefined && {omitClaudeMd: a.omitClaudeMd}),
 				...(a.memory && {memory: a.memory}),
 				...(a.background !== undefined && {background: a.background}),
 			};

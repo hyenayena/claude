@@ -20,6 +20,7 @@ import {RemoteChatSession} from './remote-session.js';
 import {ensureShellTmp} from './shell-tmp.js';
 import {createShellWatch, type ShellWatch} from './shell-watch.js';
 import {createPinWatch, type PinWatch} from './pin-watch.js';
+import {coldResume, coldResumeNotice} from './cold-resume.js';
 
 export type ChatRoute =
 	| {kind: 'local'; release: () => void}
@@ -280,12 +281,22 @@ const complete = (base: Base, release: () => void, deps: ChatRunDeps): ClaudeSou
 	};
 };
 
+const warnColdResume = async (base: Base, io: OpenEnv, deps: ChatRunDeps): Promise<void> => {
+	if (base.resume === undefined) return;
+	const cold = await coldResume(base.paths.configDir, base.resume).catch(() => undefined);
+	if (!cold) return;
+	(deps.log ?? noopLog).info('cold resume', {idleMin: Math.round(cold.idleMs / 60_000), context: cold.context});
+	io.notice(coldResumeNotice(cold));
+};
+
 export const openSource = async (open: ChatOpen, io: OpenEnv, deps: ChatRunDeps): Promise<ClaudeSource | undefined> => {
 	const log = deps.log ?? noopLog;
 	if (!deps.route) {
 		const release = deps.acquire();
 		try {
-			return complete(await openLocal(open, io, deps), release, deps);
+			const base = await openLocal(open, io, deps);
+			await warnColdResume(base, io, deps);
+			return complete(base, release, deps);
 		} catch (err) {
 			release();
 			throw err;
@@ -320,6 +331,7 @@ export const openSource = async (open: ChatOpen, io: OpenEnv, deps: ChatRunDeps)
 				base = await openLocal(open, io, deps);
 			}
 		}
+		await warnColdResume(base, io, deps);
 		return complete(base, held.release, deps);
 	} catch (err) {
 		held.release();

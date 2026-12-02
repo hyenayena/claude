@@ -665,8 +665,9 @@ test('commands carry agent policies', async () => {
 	const {command} = await setup();
 	assert.equal(command.agent, 'deny');
 	const by = Object.fromEntries(command.subcommands!.map(s => [s.name, s.agent]));
-	assert.deepEqual(Object.keys(by).sort(), ['auth', 'code', 'memory', 'ping', 'tier']);
+	assert.deepEqual(Object.keys(by).sort(), ['auth', 'code', 'memory', 'ping', 'tier', 'usage']);
 	for (const n of ['ping', 'auth', 'tier']) assert.equal(by[n], 'confirm', n);
+	assert.equal(by.usage, 'safe');
 	for (const n of ['memory', 'code']) assert.equal(by[n], 'deny', n);
 	const auth = command.subcommands!.find(s => s.name === 'auth')!;
 	const authBy = Object.fromEntries(auth.subcommands!.map(s => [s.name, s.agent]));

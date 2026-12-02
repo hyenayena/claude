@@ -34,6 +34,7 @@ import {noopLog} from './log.js';
 import type {ChatRunDeps} from './chat/open.js';
 import {readHolder} from './sessions/lock.js';
 import {createStore, isModelId} from './store.js';
+import {buildUsageReport, tokens} from './usage-report.js';
 import type {ChatQueryFn, Credential, CredentialInfo, QueryFn} from './types.js';
 
 const ruleKind = (rule: string): string =>
@@ -448,6 +449,54 @@ export const createClaude = (deps: ClaudeDeps): {commands: Command[]; provider: 
 		ctx.print(ok ? `Edited ${file}; new chats read it.` : `The editor did not finish; ${file} may be unchanged.`);
 	};
 
+	const usage = async (args: string[], ctx: CommandContext): Promise<void> => {
+		let days = 7;
+		if (args.length > 0) {
+			const n = args.length === 2 && args[0] === '--days' && /^\d{1,3}$/.test(args[1]!) ? Number(args[1]) : NaN;
+			if (!(n >= 1 && n <= 365)) throw new Error('Usage: claude usage [--days <1-365>]');
+			days = n;
+		}
+		const paths = resolvePaths(dataDir, deps.moduleDir);
+		const r = await buildUsageReport(paths.configDir, days);
+		log.info('usage report', {days, sessions: r.sessions, calls: r.main.calls + r.agents.calls});
+		if (r.sessions === 0) {
+			ctx.print(`No chat transcripts in the last ${days} day${days === 1 ? '' : 's'}.`);
+			return;
+		}
+		const share = (a: number, b: number): string => (a + b === 0 ? '' : `${Math.round((b * 100) / (a + b))}%`);
+		const row = (name: string, t: typeof r.main): StyledCell[] => [name, `${t.calls}`, tokens(t.cacheRead), tokens(t.cacheWrite), tokens(t.input), tokens(t.output)];
+		const blocks: StyledBlock[] = [
+			line(span(`Token use in the last ${days} day${days === 1 ? '' : 's'}`, {bold: true}), span(` (${r.sessions} transcripts)`, {tone: 'muted'})),
+			table([row('main', r.main), row('agents', r.agents)], {head: ['', 'calls', 'cache read', 'cache write', 'input', 'output']}),
+			line(span('Agents: ', {tone: 'muted'}), `${share(r.main.cacheRead, r.agents.cacheRead)} of the cache reads`),
+			line(
+				span('Main context per call: ', {tone: 'muted'}),
+				`median ${tokens(r.context.p50)}, p90 ${tokens(r.context.p90)}, max ${tokens(r.context.max)}`,
+			),
+			line(
+				span('Cold resumes: ', {tone: 'muted'}),
+				`${r.coldResumes.count} (history rewritten to the cache: ${tokens(r.coldResumes.cacheWrite)})`,
+				...(r.coldResumes.count > 0 ? [span(' a new chat after a long pause is cheaper', {tone: 'muted'})] : []),
+			),
+			line(span('Largest tool output (chars stay in the context for every later call)', {bold: true})),
+			table(
+				r.tools.map(t => [t.name, `${t.calls}`, tokens(t.chars)]),
+				{head: ['tool', 'calls', 'chars']},
+			),
+		];
+		if (r.rereads.length > 0) {
+			blocks.push(line(span('Files read most often', {bold: true})), table(r.rereads.map(x => [x.file, `${x.count}`]), {head: ['file', 'reads']}));
+		}
+		blocks.push(
+			line(span('Costliest chats', {bold: true})),
+			table(
+				r.sessionsByCost.map(x => [x.id, `${x.calls}`, tokens(x.cacheRead), tokens(x.peak)]),
+				{head: ['session', 'calls', 'cache read', 'peak context']},
+			),
+		);
+		printStyled(ctx, blocks);
+	};
+
 	const auth = async (args: string[], ctx: CommandContext): Promise<void> => {
 		const [sub, ...rest] = args;
 		switch (sub) {
@@ -537,6 +586,14 @@ export const createClaude = (deps: ClaudeDeps): {commands: Command[]; provider: 
 			notes: ['Needs the model router (Claude settings). A pin lasts until "claude tier auto" or a new chat.'],
 		},
 		{
+			name: 'usage',
+			usage: 'claude usage [--days <n>]',
+			description: 'Token use of the chats and their agents, from the Claude Code transcripts',
+			agent: 'safe',
+			options: [{name: '--days', value: '<n>', description: 'How many days back (1-365, default 7)'}],
+			notes: ['Shows counts, tool names and file paths only, never message text.'],
+		},
+		{
 			name: 'auth',
 			usage: 'claude auth <subcommand>',
 			description: 'Accounts in priority order; yena never switches on its own',
@@ -602,7 +659,7 @@ export const createClaude = (deps: ClaudeDeps): {commands: Command[]; provider: 
 		run: async ([sub, ...args], ctx) => {
 			switch (sub) {
 				case undefined:
-					if (!ctx.showHelp) throw new Error('Usage: claude <ping|memory|code|tier|auth|help>');
+					if (!ctx.showHelp) throw new Error('Usage: claude <ping|memory|code|tier|usage|auth|help>');
 					return ctx.showHelp();
 				case 'ping':
 					ctx.print('pong');
@@ -613,6 +670,8 @@ export const createClaude = (deps: ClaudeDeps): {commands: Command[]; provider: 
 					return code(args, ctx);
 				case 'tier':
 					return tierCmd(args, ctx);
+				case 'usage':
+					return usage(args, ctx);
 				case 'auth':
 					return auth(args, ctx);
 				default:

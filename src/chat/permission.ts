@@ -44,6 +44,8 @@ export const POLICY_DENY = {
 	rulesBash: `That command reads or changes a path the rules close. ${BASH_TEXT_NOTE}`,
 	rulesBashAsk: 'That file is changed only through Edit/Write, which ask the user; Bash cannot write it.',
 	rulesFile: '.yenarules and project rules files are changed only by the user, by hand; tell the user the exact change.',
+	unboundedSearch:
+		'A recursive search without a limit fills the context, and every later call rereads it. Use the Grep tool (output_mode files_with_matches or count, head_limit), or add -l, -c, -m <n> or "| head -n <n>".',
 } as const;
 
 const SHOWN_MAX = 300;

@@ -6,6 +6,7 @@ import {agentDenial} from './agent-policy.js';
 import {addsPrivilegedFrontmatter, isDefinitionPath} from './definition-guard.js';
 import type {ProfileGuard} from './profile-guard.js';
 import {analyzeBash, bashRulesVerdict} from './bash-paths.js';
+import {unboundedSearch} from './bash-bounds.js';
 import {POLICY_ASK, POLICY_DENY, rulesDenied, scratchDenied} from './permission.js';
 
 const AUTH_FILE = /credentials\.json|\.claude\.json|config\/backups|accounts\.json|claude\/accounts\b|claude\/auth\.json/;
@@ -168,6 +169,7 @@ export function createPolicyHook(scope: Scope, configDir?: string, hookOpts: Pol
 				if (projectData && command.includes(projectData)) return denyWith(POLICY_DENY.projectState);
 				const rules = await bashRulesVerdict(analyzeBash(command, typeof input.cwd === 'string' ? input.cwd : (scope.roots[0] ?? '/')), scope);
 				if (rules.decision === 'deny') return denyWith(rules.askWrite ? POLICY_DENY.rulesBashAsk : POLICY_DENY.rulesBash);
+				if (rules.decision !== 'ask' && unboundedSearch(command)) return denyWith(POLICY_DENY.unboundedSearch);
 				if (hookOpts.beforeBash) {
 					try {
 						await hookOpts.beforeBash();

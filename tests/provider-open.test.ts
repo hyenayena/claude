@@ -548,6 +548,7 @@ test('the Claude tab offers router, tiers, model, effort, thinking, fast mode an
 			'chatOutputStyle',
 			'chatMcp',
 			'chatHooks',
+			'chatCompactAt',
 		],
 	);
 });
@@ -585,6 +586,7 @@ test('without tuning the chat options keep the Claude Code defaults', async () =
 	assert.equal('effort' in o, false);
 	assert.equal('thinking' in o, false);
 	assert.equal('fastMode' in (o.settings as object), false);
+	assert.equal((o.settings as {autoCompactWindow?: number}).autoCompactWindow, 160_000);
 });
 
 test('chat options carry the SDK permission mode and the policy hook', async () => {

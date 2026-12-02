@@ -183,6 +183,10 @@ function onPath(name: string, envPath: string | undefined): boolean {
 		.some(dir => dir !== '' && isExecutable(path.join(dir, name)));
 }
 
+// Tool output stays in the context and is reread on every later call: smaller caps than Claude Code's own (30000 chars, 25000 tokens).
+const BASH_OUTPUT_CAP = '15000';
+const READ_TOKEN_CAP = '12000';
+
 export function buildEnv(
 	base: NodeJS.ProcessEnv,
 	paths: ClaudePaths,
@@ -196,6 +200,8 @@ export function buildEnv(
 	env.TZ = currentTimeZone();
 	env.DISABLE_AUTOUPDATER = '1';
 	env.CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS = '1';
+	env.BASH_MAX_OUTPUT_LENGTH = base.BASH_MAX_OUTPUT_LENGTH ?? BASH_OUTPUT_CAP;
+	env.CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS = base.CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS ?? READ_TOKEN_CAP;
 	if (onPath('rg', base.PATH)) {
 		env.USE_BUILTIN_RIPGREP = '0';
 	}
@@ -294,7 +300,7 @@ function hasUrlUserinfo(value: string): boolean {
 }
 
 const SAFE_ENV_NAME =
-	/^(PATH|HOME|USER|LOGNAME|SHELL|PWD|OLDPWD|TERM|COLORTERM|LANG|LANGUAGE|TZ|TMPDIR|TEMP|TMP|NO_COLOR|FORCE_COLOR|HOSTNAME|NODE_ENV|EDITOR|PAGER|SHLVL|_)$|^LC_/;
+	/^(PATH|HOME|USER|LOGNAME|SHELL|PWD|OLDPWD|TERM|COLORTERM|LANG|LANGUAGE|TZ|TMPDIR|TEMP|TMP|NO_COLOR|FORCE_COLOR|HOSTNAME|NODE_ENV|EDITOR|PAGER|SHLVL|BASH_MAX_OUTPUT_LENGTH|CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS|_)$|^LC_/;
 
 export function scrubChatEnv(
 	env: Record<string, string | undefined>,
