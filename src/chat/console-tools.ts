@@ -177,6 +177,7 @@ export function createConsoleServer(deps: ConsoleServerDeps): ReturnType<typeof 
 			command: z.string().max(4096).optional(),
 			commands: z.array(z.string().max(4096)).min(1).max(BATCH_MAX_LINES).optional(),
 			stopOnError: z.boolean().optional(),
+			description: z.string().max(200).optional(),
 		},
 		async (args, extra): Promise<ToolResult> => {
 			const single = args.command !== undefined;
