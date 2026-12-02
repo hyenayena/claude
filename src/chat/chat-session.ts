@@ -37,6 +37,7 @@ export type ChatSessionOptions = {
 	clock?: Clock;
 	turnLock?: {acquire(): void; release(): void};
 	idleCloseMs?: number;
+	idleCompact?: {minTokens: number; afterMs: number};
 	preferAccount?: () => boolean;
 	spawnedAccount?: () => {account: string; previous: string; reason: 'changed' | 'pinned'} | undefined;
 	route?: (p: {text: string; signal: AbortSignal; cache: CacheInfo; started: () => void}) => Promise<RouteResult | undefined>;
@@ -208,6 +209,8 @@ export class ChatSession implements ChatController, PermissionPrompter {
 	private firstOutput: {at: number; warm: boolean} | undefined;
 	private lockHeld = false;
 	private idleTimer: NodeJS.Timeout | undefined;
+	private idleCompactDone = false;
+	private idleCompacting = false;
 	private holdEpoch = 0;
 	private permissionHold: (() => void) | undefined;
 	private _mode: ChatMode = 'default';
@@ -363,6 +366,7 @@ export class ChatSession implements ChatController, PermissionPrompter {
 		if (this._state === 'closed') throw new Error('The chat is closed');
 		if (this._state === 'running') throw new Error('A request is already running');
 		if (this._needsNewSession) throw new Error(RESUME_MESSAGE);
+		if (!this.idleCompacting) this.idleCompactDone = false;
 		const command = opts.command === true;
 		const context = !command && !text.startsWith('/') && opts.context ? opts.context : undefined;
 		if (context !== undefined && context.length > SHELL_LIMITS.contextChars) throw new Error('The shell context is too long');
@@ -1092,6 +1096,7 @@ export class ChatSession implements ChatController, PermissionPrompter {
 			this.opts.turnLock?.release();
 		}
 		if (this.opts.idleCloseMs === undefined || !this.handle || this.idleTimer) return;
+		if (this.armIdleCompact()) return;
 		this.idleTimer = setTimeout(() => {
 			this.idleTimer = undefined;
 			if (this._state !== 'idle' || this.hasRunningTasks() || !this.handle) return;
@@ -1099,6 +1104,36 @@ export class ChatSession implements ChatController, PermissionPrompter {
 			this.dropHandle();
 		}, this.opts.idleCloseMs);
 		this.idleTimer.unref?.();
+	}
+
+	// Claude Code compacts an idle chat before its one-hour cache expires only when its server flag is on; yena does the same
+	// itself, so the compaction reads the history from the warm cache instead of a later message rewriting all of it.
+	private armIdleCompact(): boolean {
+		const cfg = this.opts.idleCompact;
+		const last = this.meter.lastMain;
+		if (!cfg || !last || this.idleCompactDone || last.context < cfg.minTokens) return false;
+		const wait = Math.max(0, last.at + cfg.afterMs - this.clock.now());
+		this.idleTimer = setTimeout(() => {
+			this.idleTimer = undefined;
+			this.runIdleCompact();
+		}, wait);
+		this.idleTimer.unref?.();
+		return true;
+	}
+
+	private runIdleCompact(): void {
+		this.idleCompactDone = true;
+		if (this._state !== 'idle' || this.hasRunningTasks() || !this.handle) return;
+		this.log.info('idle compact', {context: this.meter.lastMain?.context ?? 0});
+		this.idleCompacting = true;
+		try {
+			this.send('/compact', {command: true});
+		} catch (err) {
+			this.log.info('idle compact skipped', {errClass: errClass(err)});
+			this.settleIdle();
+		} finally {
+			this.idleCompacting = false;
+		}
 	}
 
 	private clearIdleTimer(): void {

@@ -81,6 +81,7 @@ const setup = (
 		initialResume?: string;
 		clock?: Clock;
 		idleCloseMs?: number;
+		idleCompact?: SessionOpts['idleCompact'];
 		preferAccount?: SessionOpts['preferAccount'];
 		spawnedAccount?: SessionOpts['spawnedAccount'];
 	} = {},
@@ -1240,6 +1241,49 @@ test('a message before the idle close keeps the same process', async () => {
 	await new Promise(r => setTimeout(r, 50));
 	assert.equal(queries.length, 1);
 	assert.equal(queries[0]?.closed, 0, 'a running turn is never closed');
+});
+
+const big = (id: string, context: number) => ({
+	type: 'assistant',
+	parent_tool_use_id: null,
+	message: {id, content: [], usage: {input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: context, output_tokens: 1}},
+});
+const text = (m: SDKUserMessage | undefined) => {
+	const c = m?.message.content;
+	return typeof c === 'string' ? c : JSON.stringify(c);
+};
+
+test('a large idle chat compacts itself once before the cache expires, then closes as usual', async () => {
+	const {session, queries, log} = setup({idleCloseMs: 20, idleCompact: {minTokens: 1000, afterMs: 30}});
+	session.send('one');
+	queries[0]?.emit(init());
+	queries[0]?.emit(big('m1', 5000));
+	queries[0]?.emit(ok());
+	await tick();
+	await new Promise(r => setTimeout(r, 25));
+	assert.equal(queries[0]?.closed, 0, 'kept for the compaction, not closed after idleCloseMs');
+	await new Promise(r => setTimeout(r, 20));
+	assert.equal(session.state, 'running');
+	assert.equal(text(queries[0]?.sent.at(-1)), '/compact');
+	assert.ok(log.records.some(r => r.msg === 'idle compact' && r.fields['context'] === 5000));
+	queries[0]?.emit(big('m2', 5000));
+	queries[0]?.emit(ok());
+	await tick();
+	await new Promise(r => setTimeout(r, 40));
+	assert.equal(queries[0]?.closed, 1, 'closed after the compaction without a second one');
+	assert.equal(queries[0]?.sent.length, 2);
+});
+
+test('a small idle chat is not compacted', async () => {
+	const {session, queries} = setup({idleCloseMs: 20, idleCompact: {minTokens: 10_000, afterMs: 5}});
+	session.send('one');
+	queries[0]?.emit(init());
+	queries[0]?.emit(big('m1', 5000));
+	queries[0]?.emit(ok());
+	await tick();
+	await new Promise(r => setTimeout(r, 40));
+	assert.equal(queries[0]?.closed, 1);
+	assert.equal(queries[0]?.sent.length, 1);
 });
 
 const cliState = (state: 'running' | 'idle') => ({type: 'system', subtype: 'session_state_changed', state, session_id: 'sess-1'});

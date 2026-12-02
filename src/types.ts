@@ -41,6 +41,7 @@ export type ClaudeState = {
 	chatMcp?: 'off';
 	chatHooks?: 'on';
 	chatCompactAt?: number | 'auto';
+	chatSkills?: 'all';
 	chatKeepRunning?: 'on';
 	chatRouter?: 'on';
 	chatClassifier?: 'off';

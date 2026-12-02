@@ -35,6 +35,7 @@ const sanitize = (raw: unknown): ClaudeState => {
 	if (r.chatInputMode === 'vim') state.chatInputMode = 'vim';
 	if (r.chatMcp === 'off') state.chatMcp = 'off';
 	if (r.chatHooks === 'on') state.chatHooks = 'on';
+	if (r.chatSkills === 'all') state.chatSkills = 'all';
 	if (r.chatCompactAt === 'auto' || isCompactAt(r.chatCompactAt)) state.chatCompactAt = r.chatCompactAt;
 	if (r.chatKeepRunning === 'on') state.chatKeepRunning = 'on';
 	if (r.chatRouter === 'on') state.chatRouter = 'on';

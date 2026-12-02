@@ -68,12 +68,15 @@ export type EngineDeps = {
 	onCredential?: (cred: Credential) => Promise<void>;
 	turnLock?: (session: () => ChatSession | undefined) => {acquire(): void; release(): void};
 	idleCloseMs?: number;
+	idleCompact?: {minTokens: number; afterMs: number} | false;
 	vault?: ClaudeVault;
 	redactExtra?: (text: string) => string;
 };
 
 // Every respawn resumes the session and appends the sandbox, skill and MCP notes to its history again.
 export const IDLE_CLOSE_MS = 5 * 60_000;
+// Before the main chat's one-hour prompt cache expires (Claude Code's own idle compaction fires at 90% of it).
+export const IDLE_COMPACT = {minTokens: 100_000, afterMs: 50 * 60_000};
 
 export type EngineIo = {
 	commandBridge?: CommandBridge;
@@ -383,6 +386,7 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 			profile?.keepAliveMs !== undefined
 				? Math.max(1_000, Math.min(profile.keepAliveMs, PROFILE_LIMITS.keepAliveMs))
 				: (deps.idleCloseMs ?? IDLE_CLOSE_MS),
+		...(!profile && deps.idleCompact !== false && {idleCompact: deps.idleCompact ?? IDLE_COMPACT}),
 		initialResume: resume,
 		...(state.allowedCommands && {savedApprovals: state.allowedCommands}),
 		onRemember: key => {

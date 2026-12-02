@@ -18,6 +18,7 @@ export const isCompactAt = (v: unknown): v is number => COMPACT_AT_VALUES.includ
 export type ChatTuning = {
 	effort?: Effort;
 	compactAt?: number;
+	allSkills?: true;
 	thinking?: 'disabled';
 	fastMode?: true;
 	outputStyle?: OutputStyle;
@@ -85,6 +86,7 @@ export function tuningFromState(state: ClaudeState): ChatTuning {
 		...(state.chatMcp === 'off' && {noMcp: true as const}),
 		...(state.chatHooks === 'on' && {hooks: true as const}),
 		...(state.chatCompactAt !== 'auto' && {compactAt: state.chatCompactAt ?? COMPACT_AT_DEFAULT}),
+		...(state.chatSkills === 'all' && {allSkills: true as const}),
 	};
 }
 
@@ -127,6 +129,7 @@ type PrefKey =
 	| 'chatMcp'
 	| 'chatHooks'
 	| 'chatCompactAt'
+	| 'chatSkills'
 	| 'chatRouter'
 	| 'chatClassifier'
 	| (typeof TIER_STATE_KEYS)[Tier]['model']
@@ -174,6 +177,10 @@ const COMPACT_OPTIONS: SettingOption[] = [
 	{value: '', label: `${COMPACT_AT_DEFAULT / 1000}k`, description: 'default'},
 	...COMPACT_AT_VALUES.filter(v => v !== COMPACT_AT_DEFAULT).map(v => ({value: String(v), label: `${v / 1000}k`})),
 	{value: 'auto', label: 'Model window', description: "Claude Code's own point, near the model's window"},
+];
+const SKILL_OPTIONS: SettingOption[] = [
+	{value: '', label: 'yena', description: 'the md hub skills and commands plus code-review, simplify, security-review and claude-api'},
+	{value: 'all', label: 'All', description: 'every skill Claude Code finds, account and bundled ones included'},
 ];
 const ROUTER_OPTIONS: SettingOption[] = [
 	{value: '', label: 'Off'},
@@ -317,6 +324,15 @@ export function chatSettings(
 				return picked === undefined || picked === 'auto' ? picked : Number(picked);
 			},
 			show: s => (s.chatCompactAt === undefined ? '' : String(s.chatCompactAt)),
+		},
+		{
+			key: 'chatSkills',
+			label: 'Skills',
+			description: 'Which skills the chat lists to the model; every listed skill costs context on every call',
+			newChatsOnly: true,
+			options: SKILL_OPTIONS,
+			parse: v => fromOptions<'all'>(SKILL_OPTIONS, v),
+			show: s => s.chatSkills ?? '',
 		},
 	];
 	return specs.map(spec => ({
