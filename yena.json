@@ -1,6 +1,7 @@
 {
 	"name": "claude",
-	"version": "0.44.1",
+	"version": "0.44.2",
+	"category": "integration",
 	"description": "Claude Code integration",
 	"runtime": "node",
 	"entry": "src/index.ts",
