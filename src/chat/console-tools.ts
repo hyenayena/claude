@@ -79,7 +79,8 @@ export const COMMAND_KEY_PREFIX = 'cmd:';
 export const commandKey = (req: Pick<CommandConfirmRequest, 'command' | 'subcommand'>): string =>
 	`${COMMAND_KEY_PREFIX}${req.subcommand === undefined ? req.command : `${req.command} ${req.subcommand}`}`;
 
-const ALWAYS_ASK = new Set(['cmd:claude tier', 'cmd:chat start', 'cmd:chat send', 'cmd:export']);
+// doer write and doer bash act on the user's own machines (AGENT-0): a person confirms each one, in auto mode too.
+const ALWAYS_ASK = new Set(['cmd:claude tier', 'cmd:chat start', 'cmd:chat send', 'cmd:export', 'cmd:doer write', 'cmd:doer bash']);
 
 export const alwaysAsk = (key: string): boolean => ALWAYS_ASK.has(key);
 
