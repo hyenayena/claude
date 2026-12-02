@@ -185,8 +185,26 @@ function onPath(name: string, envPath: string | undefined): boolean {
 }
 
 // Tool output stays in the context and is reread on every later call: smaller caps than Claude Code's own (30000 chars, 25000 tokens).
-const BASH_OUTPUT_CAP = '15000';
+// Bash output past the cap is saved to a file under config/projects/<project>/<session>/tool-results, which Read may open.
+export const BASH_OUTPUT_CAP = 15_000;
+const BASH_OUTPUT_RANGE = [4_000, 128_000] as const;
 const READ_TOKEN_CAP = '12000';
+
+// Only the bashOutputMaxChars setting caps what Claude Code puts into the context; BASH_MAX_OUTPUT_LENGTH alone sizes the read-back window.
+export function bashOutputCap(env: Record<string, string | undefined> = {}): number {
+	const n = Number(env.BASH_MAX_OUTPUT_LENGTH);
+	if (!Number.isInteger(n) || n <= 0) return BASH_OUTPUT_CAP;
+	return Math.min(Math.max(n, BASH_OUTPUT_RANGE[0]), BASH_OUTPUT_RANGE[1]);
+}
+
+export type CacheTtl = '5m' | '1h';
+
+// Claude Code caches a subscription chat for an hour but an API-key chat for 5 minutes, so any pause over 5 minutes
+// would write the whole history again. The main chat asks for an hour on every account; CLAUDE_CODE_PROMPT_CACHE_TTL overrides it.
+export function mainCacheTtl(env: Record<string, string | undefined> = {}): CacheTtl {
+	const v = env.CLAUDE_CODE_PROMPT_CACHE_TTL;
+	return v === '5m' ? '5m' : '1h';
+}
 
 export function buildEnv(
 	base: NodeJS.ProcessEnv,
@@ -201,7 +219,7 @@ export function buildEnv(
 	env.TZ = currentTimeZone();
 	env.DISABLE_AUTOUPDATER = '1';
 	env.CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS = '1';
-	env.BASH_MAX_OUTPUT_LENGTH = base.BASH_MAX_OUTPUT_LENGTH ?? BASH_OUTPUT_CAP;
+	env.BASH_MAX_OUTPUT_LENGTH = String(bashOutputCap(base));
 	env.CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS = base.CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS ?? READ_TOKEN_CAP;
 	if (onPath('rg', base.PATH)) {
 		env.USE_BUILTIN_RIPGREP = '0';
@@ -467,7 +485,12 @@ export function buildChatOptions(p: {
 				preset: 'claude_code',
 				append: profile ? profile.appendSystemPrompt : buildChatHint(p.paths, scratch) + soulSection(p.paths),
 			},
-			settings: {...buildChatSettings(p.paths, rulesDenyRead ?? []), ...(autoMode && {autoMode})},
+			settings: {
+				...buildChatSettings(p.paths, rulesDenyRead ?? []),
+				...(autoMode && {autoMode}),
+				bashOutputMaxChars: bashOutputCap(full),
+				...(!profile && p.cred.kind === 'api-key' && {promptCacheTtl: '1h' as const}),
+			},
 			...(sandbox && {sandbox}),
 			tools: CHAT_TOOLS.filter(t => !profile || profile.mainTools.includes(t)),
 			disallowedTools: [...CHAT_DISALLOWED_TOOLS],

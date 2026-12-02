@@ -265,5 +265,5 @@ export function createConsoleServer(deps: ConsoleServerDeps): ReturnType<typeof 
 		{annotations: {readOnlyHint: true}},
 	);
 
-	return sdk.createSdkMcpServer({name: CONSOLE_SERVER_NAME, version: '1.0.0', tools: [listTool, runTool, readTool], timeout: CONSOLE_MCP_TIMEOUT_MS});
+	return sdk.createSdkMcpServer({name: CONSOLE_SERVER_NAME, version: '1.0.0', tools: [listTool, runTool, readTool], alwaysLoad: true, timeout: CONSOLE_MCP_TIMEOUT_MS});
 }

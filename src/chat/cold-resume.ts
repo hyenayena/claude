@@ -1,7 +1,7 @@
 import {open, readdir, stat} from 'node:fs/promises';
 import path from 'node:path';
 
-// The main chat writes its prompt cache with a one-hour lifetime; after that a resume writes the whole history again.
+// The main chat writes its prompt cache with a one-hour lifetime on every account (mainCacheTtl); after that a resume writes the whole history again.
 export const MAIN_CACHE_TTL_MS = 60 * 60_000;
 export const COLD_RESUME_WARN = 100_000;
 const TAIL_BYTES = 512 * 1024;

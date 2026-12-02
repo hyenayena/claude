@@ -5,6 +5,7 @@ import path from 'node:path';
 import {after, describe, it} from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {
+	BASH_OUTPUT_CAP,
 	buildChatHint,
 	buildChatOptions,
 	buildEnv,
@@ -14,6 +15,7 @@ import {
 	ensureMdLinks,
 	restrictDataDirs,
 	GUARD_DENY,
+	mainCacheTtl,
 	resolvePaths,
 	runtimeInfo,
 	scrubChatEnv,
@@ -296,6 +298,26 @@ describe('buildChatOptions', () => {
 		AWS_ACCESS_KEY_ID: 'i',
 	};
 
+	const chatSettings = () => ({...buildChatSettings(paths), bashOutputMaxChars: BASH_OUTPUT_CAP});
+
+	it('caps Bash output in the context through the setting, which follows BASH_MAX_OUTPUT_LENGTH', () => {
+		const cap = (env: Record<string, string>) => (buildChatOptions({...base, env: buildEnv({PATH: '', ...env}, paths, oauth)}).settings as {bashOutputMaxChars: number}).bashOutputMaxChars;
+		assert.equal(cap({}), 15_000);
+		assert.equal(cap({BASH_MAX_OUTPUT_LENGTH: '40000'}), 40_000);
+		assert.equal(cap({BASH_MAX_OUTPUT_LENGTH: '100'}), 4_000, 'clamped like Claude Code does');
+		assert.equal(cap({BASH_MAX_OUTPUT_LENGTH: 'lots'}), 15_000);
+	});
+
+	it('asks for the one-hour prompt cache on an API key, only for the main chat', () => {
+		const ttl = (o: ReturnType<typeof buildChatOptions>) => (o.settings as {promptCacheTtl?: string}).promptCacheTtl;
+		assert.equal(ttl(buildChatOptions({...base, cred: apiKey})), '1h');
+		assert.equal(ttl(buildChatOptions(base)), undefined, 'a subscription gets an hour by itself');
+		const profile = {id: 'p', owner: 'p', appendSystemPrompt: 'P', mainTools: ['Bash'], agents: {}};
+		assert.equal(ttl(buildChatOptions({...base, cred: apiKey, profile})), undefined, 'short profile chats keep the default');
+		assert.equal(mainCacheTtl({}), '1h');
+		assert.equal(mainCacheTtl({CLAUDE_CODE_PROMPT_CACHE_TTL: '5m'}), '5m');
+	});
+
 	it('sets chat tools, mode and policy', () => {
 		const o = buildChatOptions(base);
 		assert.deepEqual(o.tools, CHAT_TOOLS);
@@ -305,7 +327,7 @@ describe('buildChatOptions', () => {
 		assert.ok(!('allowedTools' in o));
 		assert.ok(!('allowDangerouslySkipPermissions' in o));
 		assert.ok(!JSON.stringify({...o, env: undefined}).includes('bypassPermissions'));
-		assert.deepEqual(o.settings, buildChatSettings(paths));
+		assert.deepEqual(o.settings, chatSettings());
 		assert.equal((o.settings as {disableAllHooks: boolean}).disableAllHooks, true);
 		const sp = o.systemPrompt as {append: string};
 		assert.equal(sp.append, buildChatHint(paths) + soulSection(paths));
@@ -317,7 +339,7 @@ describe('buildChatOptions', () => {
 		const settings = o.settings as {permissions: {deny: string[]}; autoMode?: unknown};
 		assert.deepEqual(settings.autoMode, autoMode);
 		for (const rule of ['Read(//w/app/.env)', 'Read(//w/app/.env/**)', 'Read(//w/app/secrets)', 'Read(//w/app/secrets/**)']) assert.ok(settings.permissions.deny.includes(rule), rule);
-		assert.deepEqual(buildChatOptions(base).settings, buildChatSettings(paths), 'without rules the settings are unchanged');
+		assert.deepEqual(buildChatOptions(base).settings, chatSettings(), 'without rules the settings are unchanged');
 		assert.ok(!('autoMode' in (buildChatOptions(base).settings as object)));
 		assert.equal((o.settings as {disableAllHooks: boolean}).disableAllHooks, true);
 	});

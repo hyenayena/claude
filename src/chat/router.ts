@@ -1,6 +1,7 @@
 import {isTier, maxTier, tierRank, type Tier} from '../deps/chat.js';
 
-export const CACHE_TTL_MS = 300_000;
+// The main chat's prompt cache lives an hour (see mainCacheTtl): a lower tier within it would write the whole history again.
+export const CACHE_TTL_MS = 60 * 60_000;
 export const SMALL_CONTEXT = 20_000;
 export const ANSWER_TAIL = 1500;
 const MAX_PRIOR = 2;

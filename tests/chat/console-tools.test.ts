@@ -19,7 +19,7 @@ const sdk: ConsoleSdk = {
 		handler,
 		annotations: extras?.annotations,
 	})) as never,
-	createSdkMcpServer: ((o: {name: string; tools: Def[]; timeout?: number}) => ({type: 'sdk', name: o.name, tools: o.tools, timeout: o.timeout})) as never,
+	createSdkMcpServer: ((o: {name: string; tools: Def[]; timeout?: number; alwaysLoad?: boolean}) => ({type: 'sdk', name: o.name, tools: o.tools, timeout: o.timeout, alwaysLoad: o.alwaysLoad})) as never,
 	z,
 };
 
@@ -313,6 +313,7 @@ test('run_command passes the global bridge timeout and the server gets a longer 
 	assert.equal(seen?.timeoutMs, CONSOLE_TIMEOUT_MS);
 	assert.equal(CONSOLE_TIMEOUT_MS, 600_000);
 	assert.equal((server as unknown as {timeout?: number}).timeout, CONSOLE_MCP_TIMEOUT_MS);
+	assert.equal((server as unknown as {alwaysLoad?: boolean}).alwaysLoad, true, 'kept out of tool search: the system prompt names these tools');
 	assert.ok(CONSOLE_MCP_TIMEOUT_MS > CONSOLE_TIMEOUT_MS);
 });
 

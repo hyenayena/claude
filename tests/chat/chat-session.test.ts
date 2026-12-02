@@ -84,6 +84,7 @@ const setup = (
 		idleCompact?: SessionOpts['idleCompact'];
 		preferAccount?: SessionOpts['preferAccount'];
 		spawnedAccount?: SessionOpts['spawnedAccount'];
+		prepare?: SessionOpts['prepare'];
 	} = {},
 ) => {
 	const log = makeFakeLog();
@@ -135,6 +136,43 @@ test('query is created lazily on first send and reused across turns', async () =
 	assert.equal(session.sessionId, 'sess-1');
 	assert.equal(session.model, 'm');
 	assert.deepEqual(resumes, [undefined]);
+});
+
+test('a fresh process gets its messages only after prepare, in order, and prepare runs once per process', async () => {
+	let release!: () => void;
+	let calls = 0;
+	const {session, queries} = setup({
+		prepare: () => {
+			calls++;
+			return new Promise<void>(r => {
+				release = r;
+			});
+		},
+	});
+	session.send('first');
+	session.steer('second');
+	await tick();
+	assert.equal(queries[0]?.sent.length, 0, 'held while the process is prepared');
+	release();
+	await tick();
+	await tick();
+	assert.deepEqual(queries[0]?.sent.map(m => m.message.content), ['first', 'second']);
+	queries[0]?.emit(init());
+	queries[0]?.emit(ok());
+	await tick();
+	session.send('third');
+	await tick();
+	assert.equal(queries[0]?.sent.length, 3, 'a warm process takes messages at once');
+	assert.equal(calls, 1);
+});
+
+test('a failed prepare still lets the message through', async () => {
+	const {session, queries, log} = setup({prepare: () => Promise.reject(new Error('no sandbox'))});
+	session.send('hello');
+	await tick();
+	await tick();
+	assert.deepEqual(queries[0]?.sent.map(m => m.message.content), ['hello']);
+	assert.ok(log.records.some(r => r.msg === 'session prepare skipped'));
 });
 
 test('sent message carries uuid, session_id and human origin', async () => {

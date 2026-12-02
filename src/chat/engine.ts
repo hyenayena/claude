@@ -2,7 +2,7 @@ import type {CommandBridge, Logger} from '../../../../src/api.js';
 import {withPatch, type ChatTuning, type LivePatch} from '../chat-prefs.js';
 import path from 'node:path';
 import type {AgentDefinition} from '@anthropic-ai/claude-agent-sdk';
-import {additionalDirsOf, buildChatOptions, buildEnv, buildRouterOptions, ensureMdLinks, resolvePaths, restrictDataDirs, withProjects, type ClaudePaths} from '../config.js';
+import {additionalDirsOf, buildChatOptions, buildEnv, buildRouterOptions, ensureMdLinks, mainCacheTtl, resolvePaths, restrictDataDirs, withProjects, type ClaudePaths} from '../config.js';
 import type {LoginProbe} from '../claude-login.js';
 import {bindSession, chooseForSession, sessionSubscription, type SessionSub} from '../session-accounts.js';
 import {accountOfCredential, accountsCtx, liveSecrets, makeRedactor, prepareCredential, registerLogRedaction, requireCredential, vaultOf, type CredentialOpts} from '../credentials.js';
@@ -386,7 +386,7 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 			profile?.keepAliveMs !== undefined
 				? Math.max(1_000, Math.min(profile.keepAliveMs, PROFILE_LIMITS.keepAliveMs))
 				: (deps.idleCloseMs ?? IDLE_CLOSE_MS),
-		...(!profile && deps.idleCompact !== false && {idleCompact: deps.idleCompact ?? IDLE_COMPACT}),
+		...(!profile && deps.idleCompact !== false && mainCacheTtl(env) === '1h' && {idleCompact: deps.idleCompact ?? IDLE_COMPACT}),
 		initialResume: resume,
 		...(state.allowedCommands && {savedApprovals: state.allowedCommands}),
 		onRemember: key => {
@@ -477,6 +477,9 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 			};
 		},
 		...(!profile && {route}),
+		// A process starts with the widest sandbox (Claude Code never widens past its start) and every change re-sends its
+		// instructions, so narrowing it before the first message spares the model the wide copy.
+		...(problem === undefined && {prepare: () => sandbox.refresh()}),
 		onReset: () => router.reset(),
 		preferAccount: () => {
 			const current = cred.account;
