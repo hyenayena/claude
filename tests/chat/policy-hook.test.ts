@@ -469,3 +469,14 @@ test('in the sandbox the path checks look at the paths a command names, not at t
 	assert.equal(await decision('Bash', {command: doc}), 'pass');
 	assert.match(await decision('Bash', {command: 'cat /data/claude/accounts/x'}), /^deny:/);
 });
+
+test('without a working sandbox every Bash command is refused, never run unsandboxed', async () => {
+	const off = createPolicyHook(buildScope(paths, path.join(tmp, 'home')), paths.configDir, {noSandbox: 'bwrap not installed'});
+	const out = (await off({hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: {command: 'ls'}, tool_use_id: 't', session_id: 's', transcript_path: '', cwd: projectDir} as never, 't', opts)) as {
+		hookSpecificOutput?: {permissionDecision?: string; permissionDecisionReason?: string};
+	};
+	assert.equal(out.hookSpecificOutput?.permissionDecision, 'deny');
+	assert.equal(out.hookSpecificOutput?.permissionDecisionReason, `${POLICY_DENY.noSandbox} (bwrap not installed)`);
+	const read = await off({hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: {file_path: path.join(projectDir, 'a.txt')}, tool_use_id: 't', session_id: 's', transcript_path: '', cwd: projectDir} as never, 't', opts);
+	assert.deepEqual(read, await run('Read', {file_path: path.join(projectDir, 'a.txt')}), 'the file tools keep working');
+});
