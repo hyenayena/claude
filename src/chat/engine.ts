@@ -189,7 +189,7 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 	const problem = (deps.sandboxProblem ?? sandboxProblem)(env.PATH);
 	if (problem !== undefined) {
 		log.warn('bash sandbox unavailable');
-		io.warn(`Warning: Bash in the chat runs without its sandbox, so it can write to projects that are not isolated: ${problem}.`);
+		io.warn(`Warning: Bash is off in this chat because its sandbox cannot start: ${problem}.`);
 	}
 	if (paths.projects && typeof paths.projects.rulesFile !== 'function') log.info('project rules unavailable');
 	let rulesNow: Expansion | undefined;
@@ -460,6 +460,7 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 
 				bashTracker: leftovers,
 				...(box && {beforeBash: () => sandbox.refresh(), procHidden: true, sandboxed: true}),
+				...(problem !== undefined && {noSandbox: problem}),
 				...(guard
 					? {profile: guard}
 					: {

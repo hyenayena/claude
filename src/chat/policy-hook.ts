@@ -88,6 +88,8 @@ export function webKey(url: unknown): string | undefined {
 
 export type PolicyHookOptions = {
 	beforeBash?: () => Promise<void>;
+	/** Why the Bash sandbox cannot start; set, every Bash command is refused instead of running unsandboxed. */
+	noSandbox?: string;
 	procHidden?: boolean;
 	sandboxed?: boolean;
 	bashTracker?: {begin(id: string): void; end(id: string, cwd?: string): Promise<void>};
@@ -155,6 +157,7 @@ export function createPolicyHook(scope: Scope, configDir?: string, hookOpts: Pol
 				return webKey(args.url) === undefined ? denyWith(POLICY_DENY.invalidInput) : allow;
 			}
 			case 'Bash': {
+				if (hookOpts.noSandbox !== undefined) return denyWith(`${POLICY_DENY.noSandbox} (${hookOpts.noSandbox})`);
 				if (args.dangerouslyDisableSandbox) return denyWith(POLICY_DENY.background);
 				const command = args.command;
 				if (typeof command !== 'string') {
