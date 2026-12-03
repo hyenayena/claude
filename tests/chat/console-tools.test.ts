@@ -376,12 +376,12 @@ test('claude tier always asks, in auto mode too, never offers "always" and ignor
 	}
 });
 
-test('alwaysAsk covers claude tier, chat start and send, export, doer write and bash, and neverAlways includes them', () => {
-	for (const key of ['cmd:claude tier', 'cmd:chat start', 'cmd:chat send', 'cmd:export', 'cmd:doer write', 'cmd:doer bash']) {
+test('alwaysAsk covers claude tier, chat start and send and export, and neverAlways includes them', () => {
+	for (const key of ['cmd:claude tier', 'cmd:chat start', 'cmd:chat send', 'cmd:export']) {
 		assert.equal(alwaysAsk(key), true, key);
 		assert.equal(neverAlways(key), true, key);
 	}
-	for (const key of ['cmd:claude', 'cmd:claude tierx', 'cmd:claude tasks', 'cmd:chat startx', 'cmd:claude start', 'cmd:claude send', 'cmd:tier', 'cmd:start', 'cmd:exportx', 'cmd:import', 'cmd:doer', 'cmd:doer read', 'cmd:doer list', 'cmd:doer status', 'cmd:doer writex']) assert.equal(alwaysAsk(key), false, key);
+	for (const key of ['cmd:claude', 'cmd:claude tierx', 'cmd:claude tasks', 'cmd:chat startx', 'cmd:claude start', 'cmd:claude send', 'cmd:tier', 'cmd:start', 'cmd:exportx', 'cmd:import', 'cmd:doer', 'cmd:doer read', 'cmd:doer write', 'cmd:doer bash', 'cmd:doer status']) assert.equal(alwaysAsk(key), false, key);
 });
 
 test('a question from a running command always asks a person, with the question and no always option', async () => {

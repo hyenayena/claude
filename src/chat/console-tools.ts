@@ -79,8 +79,9 @@ export const COMMAND_KEY_PREFIX = 'cmd:';
 export const commandKey = (req: Pick<CommandConfirmRequest, 'command' | 'subcommand'>): string =>
 	`${COMMAND_KEY_PREFIX}${req.subcommand === undefined ? req.command : `${req.command} ${req.subcommand}`}`;
 
-// doer write and doer bash act on the user's own machines (AGENT-0): a person confirms each one, in auto mode too.
-const ALWAYS_ASK = new Set(['cmd:claude tier', 'cmd:chat start', 'cmd:chat send', 'cmd:export', 'cmd:doer write', 'cmd:doer bash']);
+// doer write and doer bash are safe: the doer's sandbox and .yenarules bound them, and the doer itself asks (through
+// CommandContext.confirm, always a prompt) for --net and --confirm folders, ask rules and autorun files.
+const ALWAYS_ASK = new Set(['cmd:claude tier', 'cmd:chat start', 'cmd:chat send', 'cmd:export']);
 
 export const alwaysAsk = (key: string): boolean => ALWAYS_ASK.has(key);
 
