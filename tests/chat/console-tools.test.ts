@@ -384,6 +384,27 @@ test('alwaysAsk covers claude tier, chat start and send, export, doer write and 
 	for (const key of ['cmd:claude', 'cmd:claude tierx', 'cmd:claude tasks', 'cmd:chat startx', 'cmd:claude start', 'cmd:claude send', 'cmd:tier', 'cmd:start', 'cmd:exportx', 'cmd:import', 'cmd:doer', 'cmd:doer read', 'cmd:doer list', 'cmd:doer status', 'cmd:doer writex']) assert.equal(alwaysAsk(key), false, key);
 });
 
+test('a question from a running command always asks a person, with the question and no always option', async () => {
+	for (const mode of ['auto', 'default', 'acceptEdits'] as const) {
+		const confirms: CommandRunRequest['confirm'][] = [];
+		const {runTool, prompter} = setup(async req => {
+			confirms.push(req.confirm);
+			return ok('');
+		});
+		prompter.mode = mode;
+		prompter.approved.add('cmd:doer read');
+		prompter.decision = {kind: 'allow', always: true};
+		await runTool.handler({command: 'doer read mac:web/a'}, {});
+		const question = 'mac: Read web/a? .yenarules asks first (ask read).';
+		assert.equal(await confirms[0]!({line: 'doer read mac:web/a', command: 'doer', subcommand: 'read', caller: 'yena', question}), true, mode);
+		const req = prompter.requests[0]!;
+		assert.equal(req.kind === 'tool' && req.always, false, mode);
+		assert.deepEqual(req.kind === 'tool' && req.input, {command: 'doer read mac:web/a', question}, mode);
+		assert.ok(!prompter.audits.some(a => a.outcome === 'auto-accepted' || a.outcome === 'always-allowed'), mode);
+		assert.equal(prompter.approved.has('cmd:doer read'), true, 'the saved rule stays, it just does not answer questions');
+	}
+});
+
 test('chat start and send always ask a person, in auto mode too, and ignore a saved rule', async () => {
 	for (const sub of ['start', 'send'] as const) {
 		for (const mode of ['auto', 'default', 'acceptEdits'] as const) {

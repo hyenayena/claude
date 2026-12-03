@@ -582,7 +582,7 @@ export class RemoteChatSession implements ClaudeChatHandle {
 		const ac = new AbortController();
 		this.runs.set(id, ac);
 		bridge
-			.run({line, caller: 'yena', confirm: req => (this.approvedRuns.has(id) ? Promise.resolve(true) : this.confirmLocal(req, ac.signal)), signal: ac.signal, timeoutMs})
+			.run({line, caller: 'yena', confirm: req => (req.question === undefined && this.approvedRuns.has(id) ? Promise.resolve(true) : this.confirmLocal(req, ac.signal)), signal: ac.signal, timeoutMs})
 			.then(
 				reply,
 				() => reply({status: 'error', output: 'The console command failed to run.', truncated: false, ms: 0}),
@@ -594,7 +594,7 @@ export class RemoteChatSession implements ClaudeChatHandle {
 			});
 	}
 
-	private confirmLocal(req: Pick<CommandConfirmRequest, 'line'>, signal: AbortSignal | undefined): Promise<boolean> {
+	private confirmLocal(req: Pick<CommandConfirmRequest, 'line' | 'question'>, signal: AbortSignal | undefined): Promise<boolean> {
 		if (this._state === 'closed' || signal?.aborted) return Promise.resolve(false);
 		return new Promise<boolean>(resolve => {
 			const request: ToolRequest = {
@@ -602,7 +602,7 @@ export class RemoteChatSession implements ClaudeChatHandle {
 				id: randomUUID(),
 				seq: ++seq,
 				toolName: 'Command',
-				input: {command: req.line},
+				input: {command: req.line, ...(req.question !== undefined && {question: req.question})},
 				cwd: this.opts.cwd,
 				highlights: [],
 				defaultToNo: false,

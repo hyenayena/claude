@@ -106,11 +106,13 @@ export function createConsoleServer(deps: ConsoleServerDeps): ReturnType<typeof 
 		(signal: AbortSignal | undefined, flagged: boolean) =>
 		async (req: CommandConfirmRequest): Promise<boolean> => {
 			const key = commandKey(req);
-			if (prompter.mode === 'auto' && !flagged && !alwaysAsk(key)) {
+			// A question from a running command (a doer's .yenarules ask, an autorun file…) is always put to the user.
+			const question = req.question;
+			if (question === undefined && prompter.mode === 'auto' && !flagged && !alwaysAsk(key)) {
 				prompter.audit({outcome: 'auto-accepted', toolName: 'Command', summary: req.line});
 				return true;
 			}
-			const alwaysOk = prompter.mode !== 'plan' && !neverAlways(key);
+			const alwaysOk = question === undefined && prompter.mode !== 'plan' && !neverAlways(key);
 			if (alwaysOk && prompter.hasApproved(key)) {
 				prompter.audit({outcome: 'always-allowed', toolName: 'Command', summary: req.line});
 				return true;
@@ -122,7 +124,7 @@ export function createConsoleServer(deps: ConsoleServerDeps): ReturnType<typeof 
 						id: randomUUID(),
 						seq: ++seq,
 						toolName: 'Command',
-						input: {command: req.line},
+						input: {command: req.line, ...(question !== undefined && {question})},
 						cwd,
 						highlights: [],
 						defaultToNo: false,
