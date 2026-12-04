@@ -220,7 +220,9 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 		io.warn(`This chat stays on the Claude subscription "${sub.account}": a chat uses only one subscription. Start a new chat ("chat new") to use "${kept}".`);
 	};
 	let created: ChatSession | undefined;
-	const sandboxExtras = {socketDirs: [sessionDirOf(shellTmpRoot(process.getuid?.() ?? 0))]};
+	// The runner's sockets, and the background yena service's (host src/service.ts serviceDir): a sandboxed
+	// command must not send the service commands past the chat's policy.
+	const sandboxExtras = {socketDirs: [sessionDirOf(shellTmpRoot(uid)), `/tmp/yena-serve-${uid}`]};
 	const sandbox = createSandboxSync(
 		async () => {
 			const rules = await rulesLists(scope, {maxAgeMs: INDEX_MAX_AGE_MS});
