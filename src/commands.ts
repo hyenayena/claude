@@ -6,7 +6,7 @@ import {chatSettings} from './chat-prefs.js';
 import {type AccountView, checkAccountName, chooseAccount, clearPin, listAccounts, newAccountNameProblem, pinnedAccount, removeAccount, setOrder, suggestSecretName, useAccount} from './accounts.js';
 import {legacyCount} from './migrate.js';
 import {degradedReason, type ClaudeVault} from './vault.js';
-import {isTier, makeScrub, type ChatProvider} from './deps/chat.js';
+import {isTier, makeScrub, type ChatProvider, type RouteInfo} from './deps/chat.js';
 import {createSessionHub} from './session-hub.js';
 import {createClaudeProvider} from './provider.js';
 import {cliEnv, resolvePaths, runtimeInfo} from './config.js';
@@ -170,7 +170,8 @@ export const createClaude = (deps: ClaudeDeps): {commands: Command[]; provider: 
 				if (value !== 'remove') return;
 				const now = (await store.read()).allowedCommands ?? [];
 				await store.update({allowedCommands: now.filter(c => c !== rule)});
-				hub.openSession?.forget(rule);
+				if (hub.openSession) hub.openSession.forget(rule);
+				else hub.forgetOpenRule?.(rule);
 				log.info('permission rule removed');
 				await refreshRules();
 			},
@@ -182,7 +183,7 @@ export const createClaude = (deps: ClaudeDeps): {commands: Command[]; provider: 
 	};
 
 	const chatRunning = (): boolean => {
-		if (hub.openSession?.state === 'running') return true;
+		if (hub.openSession?.state === 'running' || hub.hostedSession?.state === 'running') return true;
 		const dir = hub.sessionsDir();
 		return dir !== undefined && readHolder(dir).holder !== undefined;
 	};
@@ -526,7 +527,9 @@ export const createClaude = (deps: ClaudeDeps): {commands: Command[]; provider: 
 
 	const tierCmd = async (args: string[], ctx: CommandContext): Promise<void> => {
 		if (args.length > 1) throw new Error(TIER_USAGE);
-		const session = hub.openSession && hub.openSession.state !== 'closed' ? hub.openSession : undefined;
+		const open = hub.openSession && hub.openSession.state !== 'closed' ? hub.openSession : undefined;
+		const hosted = hub.hostedSession && hub.hostedSession.state !== 'closed' ? hub.hostedSession : undefined;
+		const session: {route?: RouteInfo} | undefined = open ?? hosted;
 		const routerOn = (await store.read()).chatRouter === 'on';
 		if (args.length === 0) {
 			if (!session) {
