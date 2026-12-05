@@ -5,7 +5,7 @@ import {clockTime} from './clock-time.js';
 import {isSubscription, vaultOf, type CredentialOpts} from './credentials.js';
 import {errClass} from './log.js';
 import {runnerSocketPath} from './runner/spawn.js';
-import {makeScrub, type Tier} from './deps/chat.js';
+import {makeScrub, type ChatSession, type Tier} from './deps/chat.js';
 import {loadRetiredCredentials} from './deps/account.js';
 import type {ChatRoute, ChatRouteRequest, ChatRunDeps} from './chat/open.js';
 import type {ClaudeChatHandle} from './chat/handle.js';
@@ -34,6 +34,9 @@ export type SessionHub = {
 	askRunning: boolean;
 	askAbort: (() => void) | undefined;
 	openSession: ClaudeChatHandle | undefined;
+	// The chat of yena's service that this window shows (chat's host): live settings go there.
+	hostedSession: ChatSession | undefined;
+	forgetOpenRule: ((rule: string) => void) | undefined;
 	applyOpenChat: ((patch: LivePatch) => void) | undefined;
 	setOpenTier: ((tier: Tier | 'auto') => void) | undefined;
 	refreshOpenPin: (() => void) | undefined;
@@ -71,6 +74,8 @@ export const createSessionHub = (
 		askRunning: false,
 		askAbort: undefined,
 		openSession: undefined,
+		hostedSession: undefined,
+		forgetOpenRule: undefined,
 		applyOpenChat: undefined,
 		setOpenTier: undefined,
 		refreshOpenPin: undefined,
