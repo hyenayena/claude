@@ -2,9 +2,16 @@ import assert from 'node:assert/strict';
 import {describe, it} from 'node:test';
 import {buildAutoMode} from '../../src/chat/auto-mode.js';
 
-const full = {hub: '/data/md', configDir: '/data/claude/config', scratch: '/tmp/s/scratch/aaaaaaaa', workplace: '/workplace', stage: '/stage', accountDir: '/data/account'};
+const full = {sandboxed: true, hub: '/data/md', configDir: '/data/claude/config', scratch: '/tmp/s/scratch/aaaaaaaa', workplace: '/workplace', stage: '/stage', accountDir: '/data/account'};
 
 describe('buildAutoMode', () => {
+	it('says whether Bash runs in the sandbox', () => {
+		assert.match(buildAutoMode(full).environment.join('\n'), /Bash runs in Claude Code's bubblewrap sandbox/);
+		const open = buildAutoMode({...full, sandboxed: false}).environment.join('\n');
+		assert.match(open, /Bash runs without a sandbox: it can write anywhere in the container/);
+		assert.doesNotMatch(open, /bubblewrap/);
+	});
+
 	it('keeps the defaults first in both lists', () => {
 		const a = buildAutoMode(full);
 		assert.equal(a.environment[0], '$defaults');
@@ -37,7 +44,7 @@ describe('buildAutoMode', () => {
 	});
 
 	it('omits a path part when its path is absent', () => {
-		const a = buildAutoMode({hub: '/data/md', configDir: '/c'});
+		const a = buildAutoMode({sandboxed: true, hub: '/data/md', configDir: '/c'});
 		const text = JSON.stringify(a);
 		for (const word of ['scratch', 'stage copies', '/workplace', 'account module']) assert.ok(!text.includes(word), word);
 		assert.match(a.environment[3] as string, /^Trusted local working locations: the md hub \/data\/md \(/);

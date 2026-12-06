@@ -548,6 +548,7 @@ test('the Claude tab offers router, tiers, model, effort, thinking, fast mode an
 			'chatOutputStyle',
 			'chatMcp',
 			'chatHooks',
+			'chatSandbox',
 			'chatCompactAt',
 			'chatSkills',
 		],

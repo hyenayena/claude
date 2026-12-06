@@ -40,6 +40,8 @@ export type ClaudeState = {
 	chatInputMode?: 'vim';
 	chatMcp?: 'off';
 	chatHooks?: 'on';
+	// Bash in Claude Code's bubblewrap sandbox; off by default, as in Claude Code.
+	chatSandbox?: 'on';
 	chatCompactAt?: number | 'auto';
 	chatSkills?: 'all';
 	chatKeepRunning?: 'on';

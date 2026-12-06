@@ -128,6 +128,7 @@ type PrefKey =
 	| 'chatOutputStyle'
 	| 'chatMcp'
 	| 'chatHooks'
+	| 'chatSandbox'
 	| 'chatCompactAt'
 	| 'chatSkills'
 	| 'chatRouter'
@@ -172,6 +173,10 @@ const MCP_OPTIONS: SettingOption[] = [
 const HOOK_OPTIONS: SettingOption[] = [
 	{value: '', label: 'Off'},
 	{value: 'on', label: 'On', description: 'hooks from settings files run (yena\'s path policy stays)'},
+];
+const SANDBOX_OPTIONS: SettingOption[] = [
+	{value: '', label: 'Off', description: 'Bash runs directly, through the prompts and the policy hook'},
+	{value: 'on', label: 'On', description: 'Bash runs in bubblewrap; with no working sandbox Bash is off'},
 ];
 const COMPACT_OPTIONS: SettingOption[] = [
 	{value: '', label: `${COMPACT_AT_DEFAULT / 1000}k`, description: 'default'},
@@ -312,6 +317,15 @@ export function chatSettings(
 			options: HOOK_OPTIONS,
 			parse: v => fromOptions<'on'>(HOOK_OPTIONS, v),
 			show: s => s.chatHooks ?? '',
+		},
+		{
+			key: 'chatSandbox',
+			label: 'Bash sandbox',
+			description: 'Runs Bash in bubblewrap: writes only to trusted places, no secrets, a short network allowlist',
+			newChatsOnly: true,
+			options: SANDBOX_OPTIONS,
+			parse: v => fromOptions<'on'>(SANDBOX_OPTIONS, v),
+			show: s => s.chatSandbox ?? '',
 		},
 		{
 			key: 'chatCompactAt',

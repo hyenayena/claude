@@ -186,7 +186,9 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 	});
 	const status = vaultOf(credOpts).current().status;
 	if (status === 'no-grant' || status === 'error') io.warn(`Note: ${degradedReason(status)}`);
-	const problem = (deps.sandboxProblem ?? sandboxProblem)(env.PATH);
+	// The sandbox is opt-in (the chatSandbox setting); once on, Bash never runs without it.
+	const sandboxOn = state.chatSandbox === 'on';
+	const problem = sandboxOn ? (deps.sandboxProblem ?? sandboxProblem)(env.PATH) : undefined;
 	if (problem !== undefined) {
 		log.warn('bash sandbox unavailable');
 		io.warn(`Warning: Bash is off in this chat because its sandbox cannot start: ${problem}.`);
@@ -407,7 +409,7 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 			registerLogRedaction(log, cred);
 			const consoleFlags = createConsoleFlags();
 			const access = paths.projects?.readSync();
-			const box = problem === undefined ? buildSandbox(paths, access && {...access, managed: []}, undefined, undefined, sandboxExtras) : undefined;
+			const box = sandboxOn && problem === undefined ? buildSandbox(paths, access && {...access, managed: []}, undefined, undefined, sandboxExtras) : undefined;
 			if (box) sandbox.spawned(box);
 			const routed = routedModel();
 			return {
@@ -424,6 +426,7 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 				...(box && {sandbox: box}),
 				rulesDenyRead: rulesNow?.denyRead ?? [],
 				autoMode: buildAutoMode({
+					sandboxed: box !== undefined,
 					hub: paths.hubDir,
 					configDir: paths.configDir,
 					...(scratch && {scratch: scratch.dir}),
@@ -482,7 +485,7 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 		...(!profile && {route}),
 		// A process starts with the widest sandbox (Claude Code never widens past its start) and every change re-sends its
 		// instructions, so narrowing it before the first message spares the model the wide copy.
-		...(problem === undefined && {prepare: () => sandbox.refresh()}),
+		...(sandboxOn && problem === undefined && {prepare: () => sandbox.refresh()}),
 		onReset: () => router.reset(),
 		preferAccount: () => {
 			const current = cred.account;
