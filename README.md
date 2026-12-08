@@ -239,6 +239,10 @@ Never logged: the prompt (only its length), assistant text, tool arguments and r
 ## Claude Code wrapper
 `./yena claude code` (from the host repo) runs `bin/claude`, unchanged by the `ask` work; it reads no credential files (see Credentials). Its `GUARD` and `HINT` strings are kept in sync with `src/config.ts` by a test. `bin/install` refreshes Claude Code in `.runtime/`, and runs `npm install --prefix <module>` when `npm ls --omit=dev --depth=0` finds a module dependency missing or at another version (the Agent SDK pinned to 0.3.302, matching the runtime,). A failed install prints `Failed to install module dependencies`.
 
+## For other modules
+
+`src/public.ts` (pure): `deniedPathsFor(moduleDataDir)` names claude's data folder (Claude Code's logins, settings and transcripts), so another chat provider (grok) can keep its model out of it.
+
 ## Development
 From `modules/claude`: `npm install && npm run typecheck && npm test` (`npm test` runs the `.ts` and `.tsx` tests under `tests/`; `typecheck` also checks them via `tests/tsconfig.json`). `tsc` and `tsx` still come from the host's `node_modules` and types are imported from the host's `src/api.ts`, so this only works inside the host tree. The SDK and its peers are installed in the module's own `node_modules`. Tests fake the SDK. `ink` and `react` come from the host (`/app/node_modules`) and must not be added to this module's dependencies. Every `.tsx` file must start with `import React from 'react'`: yena runs tsx from `/app`, where the module's JSX settings do not apply, and `npm test` (cwd = the module) would not notice. `tests/ui/runtime.test.ts` renders the UI components in a subprocess started from the host root to catch this (on failure it reports a missing frame text, not the `ReferenceError`). From the host root, `npm run typecheck:modules` and `npm run test:modules` run these for every module.
 
