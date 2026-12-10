@@ -293,6 +293,7 @@ export const createClaude = (deps: ClaudeDeps): {commands: Command[]; provider: 
 	const promptSecret =
 		deps.login?.promptSecret ??
 		(async (ctx: CommandContext, label: string): Promise<string> => {
+			if (ctx.dialog) return (await ctx.dialog.prompt({kind: 'secret', label})) ?? '';
 			if (ctx.mount && !ctx.headless) {
 				const {secretPrompt} = await import('./ui/secret-prompt.js');
 				let value = '';
@@ -306,6 +307,17 @@ export const createClaude = (deps: ClaudeDeps): {commands: Command[]; provider: 
 	const promptName =
 		deps.login?.promptName ??
 		(async (ctx: CommandContext, label: string, initial: string, validate: (v: string) => string | undefined): Promise<string | undefined> => {
+			if (ctx.dialog) {
+				let problem: string | undefined;
+				for (let i = 0; i < 3; i++) {
+					const typed = await ctx.dialog.prompt({kind: 'text', label: problem ? `${problem}. ${label}` : label, initial});
+					if (typed === undefined) return undefined;
+					const name = typed.trim() === '' ? initial : typed.trim();
+					problem = validate(name);
+					if (problem === undefined) return name;
+				}
+				throw new Error(problem);
+			}
 			if (ctx.mount && !ctx.headless) {
 				const {namePrompt} = await import('./ui/name-prompt.js');
 				let value: string | undefined;
