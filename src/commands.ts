@@ -1,4 +1,4 @@
-import {accessSync, constants} from 'node:fs';
+import {accessSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import type {ArgumentDoc, Command, CommandContext, Logger, OptionDoc, Setting, SettingsTab, StyledBlock, StyledCell, StyledSpan, Subcommand} from '../../../src/api.js';
 import {line, printStyled, span, table, textBlock} from './kit.js';
@@ -399,24 +399,25 @@ export const createClaude = (deps: ClaudeDeps): {commands: Command[]; provider: 
 	};
 
 	const code = async (args: string[], ctx: CommandContext): Promise<void> => {
-		if (!ctx.suspend) throw new Error('"claude code" needs an interface that can hand over the terminal');
+		if (!ctx.suspend && !ctx.terminal) throw new Error('"claude code" needs an interface that can hand over the terminal');
 		const bin = join(loginPaths().moduleDir, 'bin', 'claude');
 		try {
 			accessSync(bin, constants.X_OK);
 		} catch {
 			throw new Error('Claude Code wrapper not found or not executable. Run modules/claude/bin/install.');
 		}
-		const status = await ctx.suspend(() => runCode(bin, args, env));
+		// The yena app: Claude Code runs in a terminal on the server that the app shows.
+		const status = ctx.suspend ? await ctx.suspend(() => runCode(bin, args, env)) : (await ctx.terminal!({command: bin, args, env})).code;
 		log.info('claude code finished', {args: args.length, status});
 		await refreshLoginInfo(credOpts, true);
 		if (status === 0) return;
-		if (!ctx.headless) wait('\nClaude Code did not finish cleanly. Press Enter to return to yena. ');
+		if (!ctx.headless && ctx.suspend) wait('\nClaude Code did not finish cleanly. Press Enter to return to yena. ');
 		throw new Error(status === undefined ? 'Claude Code did not run to completion (it did not start or was stopped by a signal)' : `Claude Code exited with status ${status}`);
 	};
 
 	const authLogin = async (args: string[], ctx: CommandContext): Promise<void> => {
 		const request = parseLoginArgs(args);
-		if (!ctx.suspend) throw new Error('"claude auth login" needs an interface that can hand over the terminal');
+		if (!ctx.suspend && !ctx.terminal) throw new Error('"claude auth login" needs an interface that can hand over the terminal');
 		const bin = cliBin();
 		if (!bin) throw new Error('Claude Code is not installed for this module. Run modules/claude/bin/install.');
 		return authLoginBrowser(bin, request, ctx);
@@ -427,11 +428,14 @@ export const createClaude = (deps: ClaudeDeps): {commands: Command[]; provider: 
 		const {meta} = request;
 		if (chatRunning()) throw new Error('A chat is answering; wait for it (a sign-in replaces the login Claude Code is using)');
 		log.info('claude login started', {method: meta.console ? 'console' : 'claude.ai', sso: meta.sso, email: meta.email});
-		const ok = await ctx.suspend!(() => {
-			const done = runCli(bin, ['auth', 'login', ...request.cliArgs], cliEnv(env, paths) as NodeJS.ProcessEnv);
-			if (!done) wait('\n"claude auth login" did not finish. Press Enter to return to yena. ');
-			return done;
-		});
+		const loginArgs = ['auth', 'login', ...request.cliArgs];
+		const ok = ctx.suspend
+			? await ctx.suspend(() => {
+					const done = runCli(bin, loginArgs, cliEnv(env, paths) as NodeJS.ProcessEnv);
+					if (!done) wait('\n"claude auth login" did not finish. Press Enter to return to yena. ');
+					return done;
+				})
+			: (await ctx.terminal!({command: bin, args: loginArgs, env: cliEnv(env, paths) as NodeJS.ProcessEnv})).code === 0;
 		const status = await probe().catch(() => undefined);
 		noteLoginStatus(credOpts, status);
 		log.info('claude login finished', {
@@ -453,12 +457,23 @@ export const createClaude = (deps: ClaudeDeps): {commands: Command[]; provider: 
 
 	const memory = async (args: string[], ctx: CommandContext): Promise<void> => {
 		if (args.length > 1) throw new Error('Usage: claude memory [file]');
-		if (!ctx.suspend) throw new Error('"claude memory" needs an interface that can hand over the terminal');
+		if (!ctx.suspend && !ctx.dialog) throw new Error('"claude memory" needs an interface that can hand over the terminal');
 		const paths = resolvePaths(dataDir, deps.moduleDir);
 		const name = args[0] ?? 'CLAUDE.md';
 		if (!/^[\w.-]+\.md$/.test(name)) throw new Error('Give a file name in the md directory, such as CLAUDE.md or SOUL.md');
 		const file = join(paths.mdDir, name);
-		const ok = await ctx.suspend(() => editFile(file, process.env));
+		let ok: boolean;
+		if (ctx.suspend) ok = await ctx.suspend(() => editFile(file, process.env));
+		else {
+			// The yena app: the text goes to the user's own editor there and comes back; never through a symlink.
+			if (existsSync(file) && lstatSync(file).isSymbolicLink()) throw new Error(`${file} is a symbolic link; edit it on the server`);
+			const edited = await ctx.dialog!.edit(name, existsSync(file) ? readFileSync(file, 'utf8') : '');
+			ok = edited !== undefined;
+			if (edited !== undefined) {
+				mkdirSync(paths.mdDir, {recursive: true, mode: 0o700});
+				writeFileSync(file, edited);
+			}
+		}
 		ctx.print(ok ? `Edited ${file}; new chats read it.` : `The editor did not finish; ${file} may be unchanged.`);
 	};
 

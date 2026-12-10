@@ -1088,3 +1088,29 @@ test('the retired-credentials notice is shown once per record, for any credentia
 	await broken.command.run(['auth', 'status'], broken.ctx);
 	assert.ok(!broken.printed.some(l => l.startsWith('yena no longer stores')));
 });
+
+test('from the yena app, claude code runs in the terminal the app shows, with the same wrapper, arguments and env; no Enter wait', async () => {
+	const s = await codeSetup(0);
+	const specs: {command: string; args?: readonly string[]; env?: NodeJS.ProcessEnv}[] = [];
+	const app = (code: number | undefined): CommandContext => ({...s.plain, terminal: async spec => (specs.push(spec), code === undefined ? {signal: 'SIGKILL'} : {code})});
+	await s.command.run(['code', '-p', 'x'], app(0));
+	assert.equal(specs[0]?.command, join(s.moduleDir, 'bin', 'claude'));
+	assert.deepEqual(specs[0]?.args, ['-p', 'x']);
+	assert.ok(specs[0]?.env, 'the module env is passed');
+	assert.deepEqual(s.calls, [], 'nothing ran in the service terminal');
+	await assert.rejects(async () => s.command.run(['code'], app(3)), {message: 'Claude Code exited with status 3'});
+	await assert.rejects(async () => s.command.run(['code'], app(undefined)), /did not run to completion/);
+	assert.deepEqual(s.waits, []);
+});
+
+test('from the yena app, claude memory edits the file through the dialog; the md folder is made; cancel keeps it', async () => {
+	const {command, ctx} = await setup();
+	const sent: string[] = [];
+	let answer: string | undefined = '# Notes\n';
+	const app = {...ctx, dialog: {ask: async () => true, prompt: async () => undefined, edit: async (name: string, text: string) => (sent.push(`${name}:${text}`), answer)}};
+	await command.run(['memory', 'NOTES.md'], app);
+	assert.deepEqual(sent, ['NOTES.md:']);
+	answer = undefined;
+	await command.run(['memory', 'NOTES.md'], app);
+	assert.deepEqual(sent, ['NOTES.md:', 'NOTES.md:# Notes\n'], 'the second edit starts from what the first wrote');
+});
