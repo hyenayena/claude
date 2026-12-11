@@ -27,6 +27,7 @@ test('a fixed tier becomes a definition with the map model and effort; tools in 
 	const {project, user} = dirs();
 	agent(project, 'reviewer.md', 'name: reviewer\ndescription: Reviews code\nmodel: strong\neffort: low\ncolor: red\ntools: Read, Grep, Bash(git:*)\ndisallowedTools: [Write, "Edit"]\nmaxTurns: 20\nautoCompactWindow: 120000\nomitClaudeMd: true\nmemory: project\nbackground: true\nskills: [lint]');
 	agent(user, 'helper.md', 'description: "Helps"\nmodel: light', 'Help out.');
+	agent(user, 'scout.md', 'description: Looks\nmodel: light\nautoCompactWindow: 80000', 'Look.');
 	const log = makeFakeLog();
 	const map = tierMapFromState({tierStrongModel: 'fable', tierStrongEffort: 'xhigh'});
 	const defs = await buildAgentDefinitions({dirs: [project, user], map, log});
@@ -45,7 +46,9 @@ test('a fixed tier becomes a definition with the map model and effort; tools in 
 		background: true,
 	});
 	assert.deepEqual(defs.helper, {description: 'Helps', prompt: 'Help out.', model: DEFAULT_TIERS.light.model, effort: DEFAULT_TIERS.light.effort});
-	assert.ok(log.records.some(r => r.msg === 'agent definitions' && r.fields.count === 2 && r.level === 'debug'));
+	// Below Claude Code's minimum (it would refuse the whole agent): raised to it.
+	assert.equal(defs.scout?.autoCompactWindow, 100_000);
+	assert.ok(log.records.some(r => r.msg === 'agent definitions' && r.fields.count === 3 && r.level === 'debug'));
 });
 
 test('ranges get a definition at their default; concrete models and skipped files get none, with the reason logged and no name', async () => {
@@ -60,7 +63,7 @@ test('ranges get a definition at their default; concrete models and skipped file
 		['multi.md', 'name: secret-multi\ndescription: |\n  long\nmodel: max', 'yaml'],
 		['list.md', 'name: secret-list\ndescription: d\nmodel: max\ntools:\n  - Read', 'yaml'],
 		['value.md', 'name: secret-value\ndescription: d\nmodel: max\nmaxTurns: 5000', 'value'],
-		['compact.md', 'name: secret-compact\ndescription: d\nmodel: max\nautoCompactWindow: 500', 'value'],
+		['compact.md', 'name: secret-compact\ndescription: d\nmodel: max\nautoCompactWindow: 2000000', 'value'],
 		['omit.md', 'name: secret-omit\ndescription: d\nmodel: max\nomitClaudeMd: yes', 'value'],
 		['badtool.md', 'name: secret-badtool\ndescription: d\nmodel: max\ntools: Read; rm -rf', 'value'],
 		['nodesc.md', 'name: secret-nodesc\nmodel: max', 'missing'],

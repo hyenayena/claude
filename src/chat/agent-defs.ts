@@ -8,7 +8,8 @@ import {parseTierModel, type TierMap, type TierSpec} from './tiers.js';
 export const MAX_AGENT_FILES = 100;
 export const MAX_DEFINITIONS = 50;
 export const MAX_AGENT_BYTES = 64 * 1024;
-const MIN_AGENT_COMPACT = 20_000;
+// Claude Code refuses an agent whose autoCompactWindow is below 100000 (the whole agent): a lower one is raised to it.
+const MIN_AGENT_COMPACT = 100_000;
 const MAX_AGENT_COMPACT = 1_000_000;
 
 export type SkipReason = 'size' | 'yaml' | 'key' | 'value' | 'missing';
@@ -134,8 +135,8 @@ export async function readAgentFile(file: string): Promise<{file: AgentFile} | {
 			}
 			case 'autocompactwindow': {
 				const n = /^\d{1,7}$/.test(value) ? Number(value) : NaN;
-				if (!Number.isInteger(n) || n < MIN_AGENT_COMPACT || n > MAX_AGENT_COMPACT) return {skip: 'value'};
-				out.autoCompactWindow = n;
+				if (!Number.isInteger(n) || n < 1 || n > MAX_AGENT_COMPACT) return {skip: 'value'};
+				out.autoCompactWindow = Math.max(n, MIN_AGENT_COMPACT);
 				break;
 			}
 			case 'omitclaudemd':
