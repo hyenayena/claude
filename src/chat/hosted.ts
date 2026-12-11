@@ -2,7 +2,7 @@ import type {Logger} from '../../../../src/api.js';
 import {pinnedAccount} from '../accounts.js';
 import {EFFORTS, OUTPUT_STYLES, type LivePatch} from '../chat-prefs.js';
 import {accountsCtx, type CredentialOpts} from '../credentials.js';
-import {isTier, makeScrub, type ChatSession, type HostedExtras, type Tier} from '../deps/chat.js';
+import {isTier, makeScrub, type ChatSession, type HostFeeds, type HostedExtras, type Tier} from '../deps/chat.js';
 import {errClass} from '../log.js';
 import type {SessionHub} from '../session-hub.js';
 import {createPinWatch} from './pin-watch.js';
@@ -75,7 +75,8 @@ export type HostedDeps = {credOpts: CredentialOpts; redact: (text: string) => st
  * In a window that shows the chat of yena's service: the live Bash panel and the account pin are read here (the
  * same /tmp and account store), and this window's live settings go to the service.
  */
-export function hostedExtras(session: ChatSession, hub: SessionHub, deps: HostedDeps): HostedExtras {
+/** The live Bash panel and the account pin of a chat, read on this machine (the same /tmp and account store). */
+function liveParts(session: ChatSession, deps: HostedDeps) {
 	const log = deps.log;
 	let root: string | undefined;
 	try {
@@ -89,6 +90,18 @@ export function hostedExtras(session: ChatSession, hub: SessionHub, deps: Hosted
 	const unpin = session.subscribe(e => {
 		if (e.type === 'account' || e.type === 'turn-end') pin.refresh();
 	});
+	return {root, watch, pin, close: () => (unfeed(), unpin(), watch.close())};
+}
+
+/** In yena's service: the live parts of its open chat, which the chat host sends to the windows that show it (the yena app). */
+export function hostFeeds(session: ChatSession, deps: HostedDeps): HostFeeds {
+	const {root, watch, pin, close} = liveParts(session, deps);
+	return {shell: {feed: watch, hasTmp: root !== undefined}, pin: {current: pin.current, subscribe: pin.subscribe}, dispose: close};
+}
+
+export function hostedExtras(session: ChatSession, hub: SessionHub, deps: HostedDeps): HostedExtras {
+	const log = deps.log;
+	const {root, watch, pin, close} = liveParts(session, deps);
 	const call = (op: string, arg: unknown): void => {
 		void session.providerCall?.(op, arg).catch((err: unknown) => log.warn('hosted call failed', {op, error: errClass(err)}));
 	};
@@ -101,9 +114,7 @@ export function hostedExtras(session: ChatSession, hub: SessionHub, deps: Hosted
 		shell: {feed: watch, hasTmp: root !== undefined},
 		pin: {current: pin.current, subscribe: pin.subscribe},
 		dispose: () => {
-			unfeed();
-			unpin();
-			watch.close();
+			close();
 			if (hub.hostedSession === session) {
 				hub.hostedSession = undefined;
 				hub.applyOpenChat = undefined;

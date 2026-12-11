@@ -28,7 +28,7 @@ import {stopHolder} from './sessions/stop.js';
 import {listPrompts, listSessions, readHistory, readTranscriptDetail} from './chat/history.js';
 import {readSessionTitle, transcriptFile} from './chat/title.js';
 import {openSource, type ChatOpen, type ClaudeSource} from './chat/open.js';
-import {hostCall, hostedExtras} from './chat/hosted.js';
+import {hostCall, hostedExtras, hostFeeds} from './chat/hosted.js';
 import {isInteractive, makeScrub, type AskEnv, type ChatProvider, type ChatSession, type Origin, type OpenedChat, type OpenEnv, type OpenRequest, type RunningInfo} from './deps/chat.js';
 import type {Credential, CredentialInfo, QueryFn} from './types.js';
 
@@ -177,6 +177,7 @@ export const createClaudeProvider = (hub: SessionHub, deps: ClaudeDeps): ChatPro
 
 		hostCall: (op, arg) => hostCall(hub, op, arg),
 		hostedExtras: session => hostedExtras(session, hub, {credOpts, redact: text => redactor(active)(text), log, ...(deps.shellTmp && {shellTmp: deps.shellTmp})}),
+		hostFeeds: session => hostFeeds(session, {credOpts, redact: text => redactor(active)(text), log, ...(deps.shellTmp && {shellTmp: deps.shellTmp})}),
 
 		admit: async origin => {
 			if (hub.askRunning) throw new Error('An ask is already running');
