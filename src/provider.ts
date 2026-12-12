@@ -186,7 +186,8 @@ export const createClaudeProvider = (hub: SessionHub, deps: ClaudeDeps): ChatPro
 
 		openingModel: async req => {
 			const state = await store.read();
-			return req.model ?? state.chatModel ?? (req.fresh ? undefined : state.lastModel);
+			// Shown until Claude Code names the model: the chosen one, else the one it named last (a fresh chat too).
+			return req.model ?? state.chatModel ?? state.lastModel;
 		},
 
 		open: async (req: OpenRequest, io: OpenEnv): Promise<OpenedChat | undefined> => {

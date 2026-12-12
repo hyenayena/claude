@@ -145,7 +145,8 @@ const openLocal = async (open: ChatOpen, io: OpenEnv, deps: ChatRunDeps): Promis
 		shellRoot: engine.shellRoot,
 		applyLive: engine.applyLive,
 		setTier: engine.setTier,
-		initialModel: model !== undefined ? model : !fresh ? state.lastModel : undefined,
+		// Shown until Claude Code names the model (after the first answer): the one it named last.
+		initialModel: model ?? state.lastModel,
 		remote: undefined,
 		close: engine.close,
 		flush: engine.flush,
@@ -244,7 +245,7 @@ const openRemote = async (open: ChatOpen, route: Extract<ChatRoute, {kind: 'atta
 		shellRoot,
 		applyLive: patch => remote.applyLive(patch),
 		setTier: tier => remote.setTier(tier),
-		initialModel: spawned ? open.model : remote.model,
+		initialModel: (spawned ? open.model : remote.model) ?? state.lastModel,
 		remote,
 		close: () => remote.close(),
 		flush: () => Promise.resolve(),

@@ -935,7 +935,7 @@ test('a profile open through the provider runs locally with the profile prompt, 
 	assert.equal('lastSessionId' in state, false);
 });
 
-test('the opening model is the request model, then the chat setting, then the last model of a continued chat', async () => {
+test('the opening model is the request model, then the chat setting, then the last model Claude Code named (a fresh chat too)', async () => {
 	const dataDir = await mkdtemp(join(tmpdir(), 'claude-opening-'));
 	const {provider} = createClaude({dataDir, env: {}, loadQuery: async () => (() => { throw new Error('unused'); }) as unknown as QueryFn});
 	const hint = (req: {fresh: boolean; model?: string}) => provider.openingModel!({origin: 'user', ...req});
@@ -944,7 +944,7 @@ test('the opening model is the request model, then the chat setting, then the la
 	assert.equal(await hint({fresh: true, model: 'haiku'}), 'haiku');
 	assert.equal(await hint({fresh: true}), 'opus');
 	await writeFile(join(dataDir, 'state.json'), JSON.stringify({lastModel: 'sonnet'}));
-	assert.equal(await hint({fresh: true}), undefined);
+	assert.equal(await hint({fresh: true}), 'sonnet');
 	assert.equal(await hint({fresh: false}), 'sonnet');
 });
 
