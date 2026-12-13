@@ -71,6 +71,7 @@ export function buildSandbox(paths: PolicyPaths, access: ProjectAccess | undefin
 		path.join(paths.projectDir, '.yena'),
 		path.join(home, '.ssh'),
 		...(paths.accountSecrets?.secretDirs ?? []),
+		...(paths.sharedDenied ?? []),
 		...(paths.projects?.dataDir ? [paths.projects.dataDir] : []),
 		...(paths.hostState ? [paths.hostState] : []),
 		...(extras.socketDirs ?? []),

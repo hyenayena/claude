@@ -1,13 +1,44 @@
-export {
-	entriesInside,
-	INDEX_MAX_AGE_MS,
-	RULES_FILE,
-	rulesIndex,
-	rulesLists,
-	rulesVerdict,
-	resetRulesCaches,
-	type Expansion,
-	type RulesIndexReader,
-	type RulesScope,
-	type RulesVerdict,
-} from '../../../rules/src/public.js';
+import {existsSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
+import type * as Public from '../../../rules/src/public.js';
+
+export type {Expansion, PathPolicy, PolicyRequest, RulesIndexReader, RulesScope, RulesVerdict} from '../../../rules/src/public.js';
+
+type Api = typeof Public;
+
+const ENTRY = new URL('../../../rules/src/public.ts', import.meta.url);
+const MANIFEST = new URL('../../../rules/yena.json', import.meta.url);
+
+// The rules module decides what a chat may touch; it is optional. Not installed: undefined, and every chat and ask
+// runs with no tools at all. Installed but unable to say (too old, broken): claude does not load, so nothing runs on
+// a guess.
+const loaded: Api | undefined = existsSync(fileURLToPath(MANIFEST)) ? ((await import(ENTRY.href)) as Api) : undefined;
+if (loaded && (typeof loaded.sharedDenied !== 'function' || typeof loaded.rulesVerdict !== 'function')) {
+	throw new Error('The rules module cannot say what the chat may touch (update it: mod install rules)');
+}
+
+// Tests turn the module off to see the chat without it.
+let api: Api | undefined = loaded;
+export const setRulesForTests = (on: boolean): void => {
+	api = on ? loaded : undefined;
+};
+
+export const rulesInstalled = (): boolean => api !== undefined;
+
+export const NO_RULES_NOTICE = 'The rules module is not installed, so this chat has no tools: it only talks (install it: mod install rules).';
+
+// Reached only when tools run, which they never do without the module: an error, never an empty answer.
+const need = (): Api => {
+	if (api === undefined) throw new Error('The rules module is not installed: no tool may run');
+	return api;
+};
+
+export const RULES_FILE = '.yenarules';
+export const INDEX_MAX_AGE_MS = 15_000;
+
+export const entriesInside: Api['entriesInside'] = (...a) => need().entriesInside(...a);
+export const rulesIndex: Api['rulesIndex'] = (...a) => need().rulesIndex(...a);
+export const rulesLists: Api['rulesLists'] = (...a) => need().rulesLists(...a);
+export const rulesVerdict: Api['rulesVerdict'] = (...a) => need().rulesVerdict(...a);
+export const sharedDenied: Api['sharedDenied'] = (...a) => need().sharedDenied(...a);
+export const resetRulesCaches = (): void => api?.resetRulesCaches();

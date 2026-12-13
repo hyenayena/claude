@@ -24,6 +24,7 @@ import {moduleSkillNames, moduleSkillsDir} from './module-skills.js';
 import {ensureHub, HUB_DIRS, hubDirFor} from './deps/md.js';
 import {loadAccountSecretPaths, type AccountSecretPaths} from './deps/account.js';
 import {loadProjectAccess, type ProjectAccessReader} from './deps/project.js';
+import {rulesInstalled, sharedDenied} from './deps/rules.js';
 import {applyTuning, type ChatTuning} from './chat-prefs.js';
 import type {Credential} from './types.js';
 
@@ -42,6 +43,8 @@ export type ClaudePaths = {
 	loginFile: string;
 	projects?: ProjectAccessReader;
 	accountSecrets?: AccountSecretPaths;
+	// What every chat keeps closed (other modules' secrets, other chats' run folders), from the rules module.
+	sharedDenied?: string[];
 	imageReadOnly?: boolean;
 	hostState?: string;
 };
@@ -86,11 +89,13 @@ export async function withProjects(
 ): Promise<ClaudePaths> {
 	const projects = await loadProjectAccess(paths.dataDir, paths.hubDir);
 	const accountSecrets = await loadAccountSecretPaths(paths.dataDir);
+	const shared = rulesInstalled() ? await sharedDenied({provider: 'claude', dataDir: paths.dataDir, projectDir: paths.projectDir}) : undefined;
 	const hostState = env.YENA_HOST_STATE;
 	return {
 		...paths,
 		...(projects && {projects}),
 		...(accountSecrets && {accountSecrets}),
+		...(shared && {sharedDenied: shared}),
 		...(readOnly(paths.projectDir) && {imageReadOnly: true}),
 		...(hostState && path.isAbsolute(hostState) && {hostState}),
 	};
@@ -289,7 +294,34 @@ export function buildOptions(p: {
 	if (p.model !== undefined) {
 		options.model = p.model;
 	}
-	return options;
+	return rulesInstalled() ? options : withoutTools(options);
+}
+
+export const NO_TOOLS_MESSAGE = 'This chat has no tools: the rules module is not installed';
+
+const NO_TOOLS_HINT =
+	'\n\nThis chat has no tools at all (the rules module, which decides what the assistant may touch, is not installed): ' +
+	'no files, no shell, no web, no console commands, no agents. Answer from the conversation alone; if the user wants ' +
+	'something done, tell them it needs the rules module (mod install rules).';
+
+// Without the rules module nothing decides what a tool may touch, so no tool runs: the chat only talks. Applied last,
+// over everything the chat or the ask would otherwise get.
+export function withoutTools(options: Options): Options {
+	const {hooks: _hooks, agents: _agents, plugins: _plugins, skills: _skills, sandbox: _sandbox, ...rest} = options;
+	const prompt = rest.systemPrompt;
+	return {
+		...rest,
+		...(typeof prompt === 'string' && {systemPrompt: prompt + NO_TOOLS_HINT}),
+		...(typeof prompt === 'object' && !Array.isArray(prompt) && prompt.type === 'preset' && {systemPrompt: {...prompt, append: (prompt.append ?? '') + NO_TOOLS_HINT}}),
+		additionalDirectories: [],
+		tools: [],
+		disallowedTools: [],
+		mcpServers: {},
+		strictMcpConfig: true,
+		settings: {disableAllHooks: true},
+		enableFileCheckpointing: false,
+		canUseTool: async () => ({behavior: 'deny', message: NO_TOOLS_MESSAGE}),
+	};
 }
 
 const SECRET_ENV_NAMES = [
@@ -504,14 +536,16 @@ export function buildChatOptions(p: {
 	if (!profile) {
 		const plugin = moduleSkillNames(p.paths.dataDir).length > 0 ? [{type: 'local' as const, path: moduleSkillsDir(p.paths.dataDir)}] : [];
 		const withPlugin = plugin.length > 0 ? {...tuned, plugins: [...(tuned.plugins ?? []), ...plugin]} : tuned;
-		return tuning?.allSkills ? withPlugin : {...withPlugin, skills: yenaSkills(p.paths)};
+		const chat = tuning?.allSkills ? withPlugin : {...withPlugin, skills: yenaSkills(p.paths)};
+		return rulesInstalled() ? chat : withoutTools(chat);
 	}
-	return {
+	const forProfile: Options = {
 		...tuned,
 		mcpServers: {},
 		strictMcpConfig: true,
 		...(profile.loadInstructions === false && {settingSources: []}),
 	};
+	return rulesInstalled() ? forProfile : withoutTools(forProfile);
 }
 
 function readJson(file: string): Record<string, unknown> | undefined {

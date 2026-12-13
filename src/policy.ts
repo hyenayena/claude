@@ -5,7 +5,7 @@ import type {CanUseTool} from '@anthropic-ai/claude-agent-sdk';
 import type {ModuleDirs} from '../../../src/api.js';
 import type {AccountSecretPaths} from './deps/account.js';
 import type {ProjectAccess, ProjectAccessReader} from './deps/project.js';
-import {rulesIndex, rulesVerdict, type RulesIndexReader, type RulesVerdict} from './deps/rules.js';
+import {rulesIndex, rulesInstalled, rulesVerdict, type RulesIndexReader, type RulesVerdict} from './deps/rules.js';
 
 export const ALLOWED_TOOLS = ['Read', 'Glob', 'Grep'];
 
@@ -107,6 +107,7 @@ export type PolicyPaths = {
 	credentialsFile: string;
 	projects?: ProjectAccessReader;
 	accountSecrets?: AccountSecretPaths;
+	sharedDenied?: string[];
 	agentSocket?: string;
 	imageReadOnly?: boolean;
 	hostState?: string;
@@ -158,7 +159,7 @@ const absRule = (p: string) => `/${p}`;
 
 export function buildScope(paths: PolicyPaths, home = homedir()): Scope {
 	const hub = paths.hubDir ?? paths.mdDir;
-	const index = paths.dataDir ? rulesIndex(paths.dataDir, {root: paths.projectDir}) : undefined;
+	const index = paths.dataDir && rulesInstalled() ? rulesIndex(paths.dataDir, {root: paths.projectDir}) : undefined;
 	const readRoots = [
 		...(paths.sessionTmp ? SESSION_TMP_READ.map(x => path.join(paths.sessionTmp!, x)) : []),
 		...(paths.hostState ? [hostLogsDir(paths.hostState)] : []),
@@ -180,6 +181,7 @@ export function buildScope(paths: PolicyPaths, home = homedir()): Scope {
 			...CONFIG_SECRET.map(x => path.join(paths.configDir, x)),
 			path.join(paths.configDir, CONFIG_HISTORY),
 			...(paths.accountSecrets?.secretDirs ?? []),
+			...(paths.sharedDenied ?? []),
 			...(paths.sessionTmp ? SESSION_TMP_DENIED.map(x => path.join(paths.sessionTmp!, x)) : []),
 		],
 		...(readRoots.length > 0 && {readRoots}),
@@ -236,7 +238,7 @@ export function buildAskSettings(paths: PolicyPaths, denyRead: string[] = []): {
 				'Read(**/id_rsa*)',
 				'Read(./.yena/**)',
 				...accountSecretRules(paths, 'Read'),
-				...rulesReadDeny(denyRead),
+				...rulesReadDeny([...(paths.sharedDenied ?? []), ...denyRead]),
 			],
 		},
 		disableAllHooks: true,

@@ -1,8 +1,8 @@
 import type {CommandBridge, Logger} from '../../../../src/api.js';
 import {withPatch, type ChatTuning, type LivePatch} from '../chat-prefs.js';
 import path from 'node:path';
-import type {AgentDefinition} from '@anthropic-ai/claude-agent-sdk';
-import {additionalDirsOf, buildChatOptions, buildEnv, buildRouterOptions, ensureMdLinks, mainCacheTtl, resolvePaths, restrictDataDirs, withProjects, type ClaudePaths} from '../config.js';
+import type {AgentDefinition, Options} from '@anthropic-ai/claude-agent-sdk';
+import {additionalDirsOf, buildChatOptions, buildEnv, buildRouterOptions, ensureMdLinks, mainCacheTtl, resolvePaths, restrictDataDirs, withoutTools, withProjects, type ClaudePaths} from '../config.js';
 import type {LoginProbe} from '../claude-login.js';
 import {bindSession, chooseForSession, sessionSubscription, type SessionSub} from '../session-accounts.js';
 import {accountOfCredential, accountsCtx, liveSecrets, makeRedactor, prepareCredential, registerLogRedaction, requireCredential, vaultOf, type CredentialOpts} from '../credentials.js';
@@ -10,7 +10,7 @@ import {type ChooseOpts, pinnedAccount} from '../accounts.js';
 import {degradedReason, type ClaudeVault} from '../vault.js';
 import {clip, errClass, noopLog} from '../log.js';
 import {buildScope} from '../policy.js';
-import {type Expansion, INDEX_MAX_AGE_MS, rulesLists} from '../deps/rules.js';
+import {type Expansion, INDEX_MAX_AGE_MS, NO_RULES_NOTICE, rulesInstalled, rulesLists} from '../deps/rules.js';
 import {createOutputStore, sanitizeText} from '../kit.js';
 import {buildAutoMode} from './auto-mode.js';
 import type {ChatQueryFn, ClaudeState, Credential} from '../types.js';
@@ -186,8 +186,14 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 	});
 	const status = vaultOf(credOpts).current().status;
 	if (status === 'no-grant' || status === 'error') io.warn(`Note: ${degradedReason(status)}`);
+	// Without the rules module nothing decides what a tool may touch: the chat only talks (no tools, no sandbox).
+	const toolsOn = rulesInstalled();
+	if (!toolsOn) {
+		log.warn('rules module missing: tools off');
+		io.warn(`Note: ${NO_RULES_NOTICE}`);
+	}
 	// The sandbox is opt-in (the chatSandbox setting); once on, Bash never runs without it.
-	const sandboxOn = state.chatSandbox === 'on';
+	const sandboxOn = toolsOn && state.chatSandbox === 'on';
 	const problem = sandboxOn ? (deps.sandboxProblem ?? sandboxProblem)(env.PATH) : undefined;
 	if (problem !== undefined) {
 		log.warn('bash sandbox unavailable');
@@ -196,7 +202,7 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 	if (paths.projects && typeof paths.projects.rulesFile !== 'function') log.info('project rules unavailable');
 	let rulesNow: Expansion | undefined;
 	try {
-		rulesNow = await rulesLists(scope, {maxAgeMs: INDEX_MAX_AGE_MS});
+		if (toolsOn) rulesNow = await rulesLists(scope, {maxAgeMs: INDEX_MAX_AGE_MS});
 	} catch (err) {
 		log.warn('rules expansion failed', {errClass: errClass(err)});
 	}
@@ -412,7 +418,7 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 			const box = sandboxOn && problem === undefined ? buildSandbox(paths, access && {...access, managed: []}, undefined, undefined, sandboxExtras) : undefined;
 			if (box) sandbox.spawned(box);
 			const routed = routedModel();
-			return {
+			const options: Options = {
 			...buildChatOptions({
 				paths,
 				cred,
@@ -481,6 +487,7 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 			}),
 			...(agentDefs && Object.keys(agentDefs).length > 0 && {agents: agentDefs}),
 			};
+			return toolsOn ? options : withoutTools(options);
 		},
 		...(!profile && {route}),
 		// A process starts with the widest sandbox (Claude Code never widens past its start) and every change re-sends its
