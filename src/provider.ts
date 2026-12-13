@@ -26,6 +26,7 @@ import {queryStatus, type SessionState} from './sessions/control.js';
 import {readHolder} from './sessions/lock.js';
 import {stopHolder} from './sessions/stop.js';
 import {listPrompts, listSessions, readHistory, readTranscriptDetail} from './chat/history.js';
+import {adoptTranscripts} from './chat/adopt.js';
 import {readSessionTitle, transcriptFile} from './chat/title.js';
 import {openSource, type ChatOpen, type ClaudeSource} from './chat/open.js';
 import {hostCall, hostedExtras, hostFeeds} from './chat/hosted.js';
@@ -56,6 +57,7 @@ export const createClaudeProvider = (hub: SessionHub, deps: ClaudeDeps): ChatPro
 	const paths = () => resolvePaths(dataDir, deps.moduleDir);
 	const transcriptOf = (sessionId: string): string => {
 		const p = paths();
+		adoptTranscripts(p.configDir, p.projectDir);
 		return transcriptFile(p.configDir, p.projectDir, sessionId);
 	};
 

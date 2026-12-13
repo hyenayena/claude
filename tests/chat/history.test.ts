@@ -49,8 +49,8 @@ test('listSessions lists sessions with prompts, newest first, titled by Claude C
 			[A, 'Build fix', 2],
 		],
 	);
-	assert.deepEqual(await listSessions(configDir, '/elsewhere'), []);
 	assert.equal((await listSessions(configDir, '/app', 1)).length, 1);
+	assert.deepEqual((await listSessions(configDir, '/elsewhere')).map(s => s.sessionId), [B, A], 'a moved yena root still lists the chats');
 });
 
 test('readHistory keeps prompts and answer text, joining blocks and skipping tools, meta and sidechains', async () => {

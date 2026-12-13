@@ -3,6 +3,7 @@ import path from 'node:path';
 import type {DetailFile, DetailLine, DetailText, HistoryMessage, PromptEntry, SessionSummary, ToolPatch} from '../deps/chat.js';
 import {isShellContext, isTimeContext} from '../deps/chat.js';
 import {toolPatch} from './normalize.js';
+import {adoptTranscripts} from './adopt.js';
 import {titleFromPrompt, transcriptFile} from './title.js';
 
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -75,6 +76,7 @@ const promptOf = (e: Entry): string | undefined => {
 const clip = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
 
 export async function listSessions(configDir: string, projectDir: string, limit = 30): Promise<SessionSummary[]> {
+	adoptTranscripts(configDir, projectDir);
 	const dir = path.dirname(transcriptFile(configDir, projectDir, 'x'));
 	let names: string[];
 	try {

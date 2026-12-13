@@ -29,6 +29,7 @@ import {cliTmpOf, ensureShellTmp, sessionDirOf, shellTmpRoot} from './shell-tmp.
 import {createProcessStatus, statusLine} from './process-status.js';
 import {buildSandbox, createSandboxSync, sandboxProblem} from './sandbox.js';
 import {createLeftoverSweeper} from './sandbox-leftovers.js';
+import {adoptTranscripts} from './adopt.js';
 import {projectSlug, readSessionTitle, titleFromPrompt, transcriptFile} from './title.js';
 import {buildAgentDefinitions} from './agent-defs.js';
 import {routeAgentInput} from './agent-route.js';
@@ -415,6 +416,7 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 		...(open.mode && {initialMode: open.mode}),
 		buildOptions: (abortController, id, prompter) => {
 			noteKept(subOf(id));
+			if (id !== undefined) adoptTranscripts(paths.configDir, paths.projectDir);
 			cred = prepareCredential(credOpts, sel, subOf(id));
 			registerLogRedaction(log, cred);
 			const consoleFlags = createConsoleFlags();
