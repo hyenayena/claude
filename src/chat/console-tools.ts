@@ -21,10 +21,14 @@ import {
 } from '../kit.js';
 import {errClass} from '../log.js';
 import type {PermissionPrompter} from './permission.js';
+import {DEFERRED_FULL_MESSAGE, deferKey, type Deferred, deferredMessage, RESOLVE_DEFERRED_DESCRIPTION, RESOLVE_DEFERRED_NAME} from './deferred.js';
 import {CONSOLE_SERVER_NAME, LIST_COMMANDS_TOOL, READ_OUTPUT_TOOL, RUN_COMMAND_TOOL} from '../deps/chat.js';
 import {makeScrub} from '../deps/chat.js';
 
 export const CONSOLE_TOOL_NAMES: readonly string[] = [LIST_COMMANDS_TOOL, RUN_COMMAND_TOOL, READ_OUTPUT_TOOL];
+
+// A console line's confirmation that auto mode deferred: told to the model with the line's result.
+type Deferrals = string[];
 
 type LineOutcome = {line: string; status: CommandRunStatus | 'skipped'; text: string};
 
@@ -66,10 +70,15 @@ export type ConsoleServerDeps = {
 	holdTurn?: () => () => void;
 	outputs?: OutputStore;
 	now?: () => number;
+	// Deferred decisions (auto mode): confirmations are deferred, and the resolve tool puts them to the user.
+	deferred?: Deferred;
 };
 
 export const CONSOLE_TIMEOUT_MS = 600_000;
 export const CONSOLE_MCP_TIMEOUT_MS = 610_000;
+// A batch of deferred requests waits for the user; what is not answered by then stays deferred.
+export const RESOLVE_BATCH_MS = 55 * 60_000;
+export const RESOLVE_MCP_TIMEOUT_MS = RESOLVE_BATCH_MS + 60_000;
 
 type ToolResult = {content: {type: 'text'; text: string}[]; isError?: boolean};
 
@@ -104,7 +113,7 @@ export function createConsoleServer(deps: ConsoleServerDeps): ReturnType<typeof 
 	});
 
 	const confirmWith =
-		(signal: AbortSignal | undefined, flagged: boolean) =>
+		(signal: AbortSignal | undefined, flagged: boolean, deferrals?: Deferrals) =>
 		async (req: CommandConfirmRequest): Promise<boolean> => {
 			const key = commandKey(req);
 			// A question from a running command (a doer's .yenarules ask, an autorun file…) is always put to the user.
@@ -118,24 +127,34 @@ export function createConsoleServer(deps: ConsoleServerDeps): ReturnType<typeof 
 				prompter.audit({outcome: 'always-allowed', toolName: 'Command', summary: req.line});
 				return true;
 			}
+			const request = {
+				kind: 'tool' as const,
+				id: randomUUID(),
+				seq: ++seq,
+				toolName: 'Command' as const,
+				input: {command: req.line, ...(question !== undefined && {question})},
+				cwd,
+				highlights: [],
+				defaultToNo: false,
+				always: alwaysOk ? {label: `Yes, always for "${sanitizeText(key.slice(COMMAND_KEY_PREFIX.length), 120)}"`} : (false as const),
+				oversize: false,
+			};
+			const deferred = deps.deferred;
+			if (deferred && deferrals && prompter.mode === 'auto') {
+				const dkey = deferKey('Command', request.input);
+				const granted = deferred.take(dkey);
+				if (granted) {
+					prompter.audit({outcome: 'allowed', toolName: 'Command', summary: req.line});
+					if (granted.always === true && alwaysOk) prompter.remember(key);
+					return true;
+				}
+				const n = deferred.add({key: dkey, what: 'command', summary: `Console: ${sanitizeText(req.line, 200)}${question === undefined ? '' : ` (${sanitizeText(question, 200)})`}`, req: request});
+				if (n !== undefined) prompter.audit({outcome: 'deferred', toolName: 'Command', summary: `#${n} ${req.line}`});
+				deferrals.push(n === undefined ? DEFERRED_FULL_MESSAGE : deferredMessage(n, 'command'));
+				return false;
+			}
 			try {
-				const d = await prompter.request(
-					{
-						kind: 'tool',
-						id: randomUUID(),
-						seq: ++seq,
-						toolName: 'Command',
-						input: {command: req.line, ...(question !== undefined && {question})},
-						cwd,
-						highlights: [],
-						defaultToNo: false,
-						always: alwaysOk
-							? {label: `Yes, always for "${sanitizeText(key.slice(COMMAND_KEY_PREFIX.length), 120)}"`}
-							: false,
-						oversize: false,
-					},
-					signal ?? new AbortController().signal,
-				);
+				const d = await prompter.request(request, signal ?? new AbortController().signal);
 				if (d.kind !== 'allow') return false;
 				if (d.always === true && alwaysOk) prompter.remember(key);
 				return true;
@@ -211,17 +230,18 @@ export function createConsoleServer(deps: ConsoleServerDeps): ReturnType<typeof 
 						continue;
 					}
 					const flagged = deps.flags?.take(line) ?? false;
+					const deferrals: Deferrals = [];
 					let outcome: LineOutcome;
 					try {
 						const result = await bridge.run({
 							line,
 							caller: 'yena',
-							confirm: confirmWith(signal, flagged),
+							confirm: confirmWith(signal, flagged, deferrals),
 							timeoutMs: Math.min(CONSOLE_TIMEOUT_MS, left),
 							...(signal && {signal}),
 						});
 						const made = outcomeOf(line, result);
-						outcome = made.outcome;
+						outcome = deferrals.length === 0 ? made.outcome : {...made.outcome, text: `${made.outcome.text}\n${deferrals.join('\n')}`};
 						if (made.buffered) buffered++;
 					} catch (err) {
 						log.warn('console tool failed', {tool: 'run_command', err: errClass(err)});
@@ -268,5 +288,32 @@ export function createConsoleServer(deps: ConsoleServerDeps): ReturnType<typeof 
 		{annotations: {readOnlyHint: true}},
 	);
 
-	return sdk.createSdkMcpServer({name: CONSOLE_SERVER_NAME, version: '1.0.0', tools: [listTool, runTool, readTool], alwaysLoad: true, timeout: CONSOLE_MCP_TIMEOUT_MS});
+	const deferred = deps.deferred;
+	const resolveTool =
+		deferred &&
+		sdk.tool(
+			RESOLVE_DEFERRED_NAME,
+			RESOLVE_DEFERRED_DESCRIPTION,
+			{},
+			async (_args, extra): Promise<ToolResult> => {
+				const started = now();
+				const outer = signalOf(extra);
+				const signal = outer ? AbortSignal.any([outer, AbortSignal.timeout(RESOLVE_BATCH_MS)]) : AbortSignal.timeout(RESOLVE_BATCH_MS);
+				const release = deps.holdTurn?.();
+				try {
+					const count = deferred.pending();
+					const report = await deferred.resolve(prompter, signal);
+					log.debug('console tool', {tool: RESOLVE_DEFERRED_NAME, count, left: deferred.pending(), ms: now() - started});
+					return text(report, false);
+				} catch (err) {
+					log.warn('console tool failed', {tool: RESOLVE_DEFERRED_NAME, err: errClass(err)});
+					return text('The deferred requests could not be put to the user.', true);
+				} finally {
+					release?.();
+				}
+			},
+		);
+	const tools = resolveTool ? [listTool, runTool, readTool, resolveTool] : [listTool, runTool, readTool];
+	// run_command keeps its own budget under CONSOLE_TIMEOUT_MS; the longer limit is for a batch waiting on the user.
+	return sdk.createSdkMcpServer({name: CONSOLE_SERVER_NAME, version: '1.0.0', tools, alwaysLoad: true, timeout: resolveTool ? RESOLVE_MCP_TIMEOUT_MS : CONSOLE_MCP_TIMEOUT_MS});
 }

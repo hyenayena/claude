@@ -17,6 +17,7 @@ import type {ChatQueryFn, ClaudeState, Credential} from '../types.js';
 import {ChatSession, type RouteResult} from './chat-session.js';
 import {createConsoleFlags, createConsoleServer, type ConsoleSdk} from './console-tools.js';
 import {createChatCanUseTool} from './permission-bridge.js';
+import {createDeferred} from './deferred.js';
 import {sdkPermissionMode} from './permission.js';
 import {policyHooks} from './policy-hook.js';
 import {buildPreview} from './preview.js';
@@ -167,6 +168,9 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 	const sessionTmp = shellRoot !== undefined ? cliTmpOf(shellRoot, uid) : undefined;
 	const scratch = sessionTmp !== undefined ? createScratch({sessionTmp, uid, log}) : undefined;
 	const outputs = createOutputStore();
+	// Auto mode's deferred decisions, kept across the chat's processes; only with the console server, whose tool
+	// resolves them.
+	const deferred = consoleSdk && io.commandBridge ? createDeferred() : undefined;
 	const sessionIds = new Set<string>(resume ? [resume] : []);
 	const scope = buildScope({
 		...paths,
@@ -450,6 +454,7 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 						log,
 						holdTurn: () => session.holdTurnTimer(),
 						outputs,
+						...(deferred && {deferred}),
 					}),
 				}),
 				canUseTool: createChatCanUseTool({
@@ -459,6 +464,7 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 					mdDir: paths.mdDir,
 					prompter,
 					consoleFlags,
+					...(consoleSdk && io.commandBridge && deferred && {deferred}),
 					preview: (tool, input, sc) => buildPreview(tool, input, sc),
 					highlights: bashHighlights,
 					...(box && {sandboxed: true}),

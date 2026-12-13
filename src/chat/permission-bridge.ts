@@ -11,6 +11,7 @@ import {POLICY_ASK, POLICY_DENY, type PermissionPrompter, rulesDenied, toolUnava
 import {BASH_REVIEW_MAX, CANCEL_MESSAGE, DENY_MESSAGE, DENY_REASON_PREFIX, DISMISS_MESSAGE, type Highlight, PAYLOAD_REVIEW_MAX, type PermissionDecision, type PermissionRequest, type Preview, QUESTION_LIMITS, type QuestionSpec, REASON_MAX} from '../deps/chat.js';
 import {BATCH_MAX_LINES, sanitizeBlock, sanitizeText} from '../kit.js';
 import type {ProfileGuard} from './profile-guard.js';
+import {DEFERRED_FULL_MESSAGE, deferKey, type Deferred, deferredMessage, RESOLVE_DEFERRED_TOOL, summarize} from './deferred.js';
 import {outsideReason, readRules, WEB_KEY_PREFIX, webKey} from './policy-hook.js';
 
 export type PermissionBridgeDeps = {
@@ -24,7 +25,11 @@ export type PermissionBridgeDeps = {
 	previewTimeoutMs?: number;
 	profile?: ProfileGuard;
 	sandboxed?: boolean;
+	// Set where the model can resolve a batch (the console server): in auto mode what would ask the user is deferred.
+	deferred?: Deferred;
 };
+
+type Asked = PermissionDecision | {kind: 'deferred'; message: string};
 
 type Opts = Parameters<CanUseTool>[2];
 type Extras = {decisionReasonType?: unknown; requiresUserInteraction?: unknown};
@@ -118,7 +123,21 @@ export function createChatCanUseTool(deps: PermissionBridgeDeps): CanUseTool {
 		return deny(message, id);
 	};
 
-	const ask = async (req: PermissionRequest, signal: AbortSignal): Promise<PermissionDecision> => {
+	const ask = async (req: PermissionRequest, signal: AbortSignal): Promise<Asked> => {
+		const deferred = deps.deferred;
+		if (deferred && prompter.mode === 'auto' && !(req.kind === 'tool' && req.toolName === 'ExitPlanMode')) {
+			const what = req.kind === 'question' ? 'question' : 'call';
+			const key = req.kind === 'question' ? deferKey('AskUserQuestion', req.questions) : deferKey(req.toolName, req.input);
+			const granted = req.kind === 'tool' ? deferred.take(key) : undefined;
+			if (granted && req.kind === 'tool') {
+				prompter.audit({outcome: 'allowed', toolName: req.toolName, summary: summarize(req)});
+				return granted;
+			}
+			const n = deferred.add({key, what, summary: summarize(req), req});
+			if (n === undefined) return {kind: 'deferred', message: DEFERRED_FULL_MESSAGE};
+			prompter.audit({outcome: 'deferred', toolName: req.kind === 'question' ? 'AskUserQuestion' : req.toolName, summary: `#${n} ${summarize(req)}`});
+			return {kind: 'deferred', message: deferredMessage(n, what)};
+		}
 		try {
 			return await prompter.request(req, signal);
 		} catch {
@@ -126,7 +145,8 @@ export function createChatCanUseTool(deps: PermissionBridgeDeps): CanUseTool {
 		}
 	};
 
-	const denyFor = (d: PermissionDecision, id: string): PermissionResult => {
+	const denyFor = (d: Asked, id: string): PermissionResult => {
+		if (d.kind === 'deferred') return deny(d.message, id);
 		if (d.kind === 'deny') {
 			const reason = d.reason === undefined ? '' : cleanReason(d.reason);
 			return deny(reason === '' ? DENY_MESSAGE : `${DENY_MESSAGE} ${DENY_REASON_PREFIX}${reason}`, id);
@@ -170,6 +190,7 @@ export function createChatCanUseTool(deps: PermissionBridgeDeps): CanUseTool {
 		const questions = parseQuestions(input);
 		if (!questions) return policyDeny('AskUserQuestion', POLICY_DENY.invalidInput, 'invalid question', id);
 		const d = await ask({kind: 'question', id: randomUUID(), seq: ++seq, questions}, opts.signal);
+		if (d.kind === 'deferred') return deny(d.message, id);
 		if (d.kind !== 'answers') return deny(d.kind === 'deny' ? DISMISS_MESSAGE : CANCEL_MESSAGE, id);
 		const entries: Array<[string, string]> = [];
 		for (const q of questions) {
@@ -486,6 +507,7 @@ export function createChatCanUseTool(deps: PermissionBridgeDeps): CanUseTool {
 				return {behavior: 'allow', updatedInput: input, toolUseID: opts.toolUseID};
 			case LIST_COMMANDS_TOOL:
 			case READ_OUTPUT_TOOL:
+			case RESOLVE_DEFERRED_TOOL:
 				return {behavior: 'allow', updatedInput: input, toolUseID: opts.toolUseID};
 			default:
 				if (toolName.startsWith('mcp__')) return handleMcp(toolName, input, opts);
