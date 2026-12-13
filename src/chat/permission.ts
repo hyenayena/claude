@@ -42,7 +42,7 @@ export const POLICY_DENY = {
 	isolation: 'Running an agent in a worktree or remotely is not available in the chat.',
 	invalidInput: 'The tool input is invalid.',
 	unknownTool: 'That tool is not available in the chat.',
-	rulesBash: `That command reads or changes a path the rules close. ${BASH_TEXT_NOTE}`,
+	rulesBash: `That command names a path the rules close. Only the paths listed are closed, not the folders around them: leave that path out and go on (a command that works in its folder runs). ${BASH_TEXT_NOTE}`,
 	rulesBashAsk: 'That file is changed only through Edit/Write, which ask the user; Bash cannot write it.',
 	rulesFile: '.yenarules and project rules files are changed only by the user, by hand; tell the user the exact change.',
 	unboundedSearch:

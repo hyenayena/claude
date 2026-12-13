@@ -115,10 +115,9 @@ describe('Bash', () => {
 		assert.equal(await run('Bash', {command: './unknown --out=compose.yaml'}), `deny:${POLICY_DENY.rulesBash}`);
 	});
 
-	it('asks for ask read paths and for a folder that holds an ask read entry', async () => {
-		for (const c of ['cat notes/private.md', 'grep -r x notes']) {
-			assert.equal(await run('Bash', {command: c}), `ask:${POLICY_ASK.rulesBash}`, c);
-		}
+	it('asks for an ask read path it names, not for a folder that holds one', async () => {
+		assert.equal(await run('Bash', {command: 'cat notes/private.md'}), `ask:${POLICY_ASK.rulesBash}`);
+		assert.equal(await run('Bash', {command: 'grep -rl x notes'}), 'pass');
 	});
 
 	it('denies a command that writes an ask write path: only Edit and Write ask the user', async () => {
@@ -127,8 +126,10 @@ describe('Bash', () => {
 		}
 	});
 
-	it('grep over a folder with a deny read entry is denied', async () => {
-		assert.equal(await run('Bash', {command: 'grep -r token .'}), `deny:${POLICY_DENY.rulesBash}`);
+	it('a folder with a deny read entry is not refused for it; the entry named is', async () => {
+		assert.equal(await run('Bash', {command: 'grep -rl token .'}), 'pass');
+		assert.equal(await run('Bash', {command: 'npm ci'}), 'pass');
+		assert.equal(await run('Bash', {command: 'cat .env'}), `deny:${POLICY_DENY.rulesBash}`);
 	});
 
 	it('lets ordinary commands through, reads of deny write paths included', async () => {

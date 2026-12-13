@@ -2,7 +2,7 @@ import {stat} from 'node:fs/promises';
 import {homedir} from 'node:os';
 import path from 'node:path';
 import {resolveReal} from '../policy.js';
-import {entriesInside, type Expansion, INDEX_MAX_AGE_MS, RULES_FILE, rulesLists, rulesVerdict, type RulesScope} from '../deps/rules.js';
+import {RULES_FILE, rulesVerdict, type RulesScope} from '../deps/rules.js';
 
 // unresolved: the token holds a variable, or is relative after a cd to a variable, so the path is a guess.
 export type BashUse = {path: string; mode: 'read' | 'write' | 'both'; own?: true; unresolved?: true};
@@ -527,13 +527,11 @@ export function analyzeBash(command: string, cwd: string): BashAnalysis {
 
 export type BashRulesVerdict = {decision: 'allow' | 'ask' | 'deny'; path?: string; askWrite?: true};
 
-// With the OS sandbox on, its deny entries close the paths themselves, so here the heuristic only has to catch what it is sure of:
-// reading a folder (git status, ls, grep -r over the repository root) is not refused for the closed files it holds, an unknown
-// program's arguments count as reads (the sandbox blocks writes to closed paths), and guessed paths are left out.
-// A closed path named directly and every explicit write are judged as without the sandbox.
+// Like Claude Code's own deny rules, the .yenarules close the paths a command names: a command that only works in a folder
+// holding closed files (npm ci, a build, cp -r, tar, grep -r over the repository root) is not refused for them. With the OS
+// sandbox on, its deny entries also close those files to whatever the command runs. Guessed paths are left out there.
 export async function bashRulesVerdict(analysis: BashAnalysis, scope: RulesScope, opts: {sandboxed?: boolean} = {}): Promise<BashRulesVerdict> {
 	let ask: string | undefined;
-	let expansion: Expansion | undefined;
 	const boxed = opts.sandboxed === true && !analysis.unparsed;
 	for (const use of analysis.uses) {
 		if (boxed && use.unresolved) continue;
@@ -548,13 +546,6 @@ export async function bashRulesVerdict(analysis: BashAnalysis, scope: RulesScope
 		if ((reads && v.read === 'deny') || (writes && v.write === 'deny')) return {decision: 'deny', path: use.path};
 		if (writes && v.write === 'ask') return {decision: 'deny', path: use.path, askWrite: true};
 		if (reads && v.read === 'ask') ask ??= use.path;
-		if (!isDir || (use.own && !analysis.unparsed)) continue;
-		expansion ??= await rulesLists(scope, {maxAgeMs: INDEX_MAX_AGE_MS});
-		const hit = (list: string[]): boolean => entriesInside(list, real).length > 0;
-		if (reads && !(boxed && mode === 'read') && hit(expansion.denyRead)) return {decision: 'deny', path: use.path};
-		if (writes && (hit(expansion.denyRead) || hit(expansion.denyWrite))) return {decision: 'deny', path: use.path};
-		if (writes && hit(expansion.askWrite)) return {decision: 'deny', path: use.path, askWrite: true};
-		if (reads && hit(expansion.askRead)) ask ??= use.path;
 	}
 	return ask === undefined ? {decision: 'allow'} : {decision: 'ask', path: ask};
 }

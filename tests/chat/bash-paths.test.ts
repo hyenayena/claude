@@ -189,30 +189,21 @@ describe('bashRulesVerdict', () => {
 	};
 
 	it('denies a command that reads or changes a path the rules close, in any form', async () => {
-		for (const c of ['cat .env', 'head -n 1 secrets/k', 'cat < .env', 'echo x > secrets/new', 'rm scripts/x.sh', 'sed -i s/a/b/ scripts/x.sh', 'cp src/a.ts scripts/y.sh', 'echo $(cat .env)', 'cd secrets && cat k', 'python run.py .env', 'tar -czf a.tgz secrets', 'dd if=.env of=x', 'mv src/a.ts scripts/', 'find . -name x -exec cat {} +']) {
+		for (const c of ['cat .env', 'head -n 1 secrets/k', 'cat < .env', 'echo x > secrets/new', 'rm scripts/x.sh', 'sed -i s/a/b/ scripts/x.sh', 'cp src/a.ts scripts/y.sh', 'echo $(cat .env)', 'cd secrets && cat k', 'python run.py .env', 'tar -czf a.tgz secrets', 'dd if=.env of=x', 'mv src/a.ts scripts/']) {
 			assert.equal(await run(c), 'deny', c);
 		}
 	});
 
-	it('in the sandbox a read of a folder that holds closed files passes; a closed path, a write or no sandbox does not', async () => {
+	it('in the sandbox guessed paths are left out; a closed path named directly is still refused', async () => {
 		const sandboxed = async (command: string) => {
 			resetRulesCaches();
 			return (await bashRulesVerdict(analyzeBash(command, proj), scope, {sandboxed: true})).decision;
 		};
-		assert.equal(await sandboxed('grep -rn foo .'), 'ask', 'the folder holds an ask-read file, so the user is asked');
-		assert.equal(await run('grep -rn foo .'), 'deny');
-		for (const c of [
-			`for r in ${path.join(proj, 'src')} ${path.join(proj, 'src', 'sub')}; do git -C $r status --short; done`,
-			`df -h ${path.join(proj, 'src')}`,
-			'cd $TMPDIR/build && tar xzf pkg.tgz && ls out',
-			'Y=x; cat $Y/.env',
-			'myprog package.json',
-		]) {
+		for (const c of ['Y=x; cat $Y/.env', 'myprog package.json']) {
 			assert.equal(await sandboxed(c), 'allow', c);
-			assert.notEqual(await run(c), 'allow', `${c} without the sandbox`);
+			assert.equal(await run(c), 'deny', `${c} without the sandbox`);
 		}
-		assert.equal(await sandboxed(`git -C ${proj} status --short`), 'allow');
-		for (const c of ['cat .env', 'head -n 1 secrets/k', 'tar -czf a.tgz secrets', 'rm -rf src', 'echo x > secrets/new']) {
+		for (const c of ['cat .env', 'head -n 1 secrets/k', 'tar -czf a.tgz secrets', 'echo x > secrets/new', 'rm -rf scripts']) {
 			assert.equal(await sandboxed(c), 'deny', c);
 		}
 	});
@@ -221,13 +212,29 @@ describe('bashRulesVerdict', () => {
 		for (const c of ['cat scripts/x.sh', 'cat src/a.ts', 'ls scripts', 'git status', 'npm test', 'git log -- src/a.ts', 'cat notes/pub.md', 'find . -name x']) assert.equal(await run(c), 'allow', c);
 	});
 
-	it('a folder is judged with the entries inside it', async () => {
-		assert.equal(await run('grep -r x .'), 'deny', 'a deny read entry inside');
-		assert.equal(await run('rm -rf scripts'), 'deny');
-		assert.equal(await run('rm -rf .'), 'deny');
-		assert.equal(await run('grep -r x notes'), 'ask', 'an ask read entry inside');
-		assert.equal(await run('cp -r src /tmp/out'), 'deny', 'src/sub/.env is inside');
-		assert.equal(await run('ls -R .'), 'allow', 'listing names is not reading content');
+	it('a command that works in a folder holding closed files passes, with or without the sandbox', async () => {
+		for (const c of [
+			'npm ci',
+			`npm ci --prefix ${proj}`,
+			`npm --prefix ${proj} run build`,
+			'grep -rn foo .',
+			'grep -r x notes',
+			'cp -r src /tmp/out',
+			'tar -czf /tmp/a.tgz src',
+			'find . -name x -exec cat {} +',
+			`git -C ${proj} status --short`,
+			'make build',
+		]) {
+			assert.equal(await run(c), 'allow', c);
+			resetRulesCaches();
+			assert.equal((await bashRulesVerdict(analyzeBash(c, proj), scope, {sandboxed: true})).decision, 'allow', `${c} in the sandbox`);
+		}
+	});
+
+	it('a folder the rules close is refused by name', async () => {
+		assert.equal(await run('rm -rf scripts'), 'deny', 'scripts/ is under deny write');
+		assert.equal(await run('grep -r x secrets'), 'deny', 'secrets/ is under deny read');
+		assert.equal(await run('ls -R .'), 'allow');
 	});
 
 	it('asks when the rules ask for a read, and denies a write to an ask write path', async () => {

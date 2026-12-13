@@ -32,11 +32,11 @@ describe('rules from the index', () => {
 		assert.deepEqual(indexed.denyRead, ['/from/index']);
 	});
 
-	it('a Bash command that touches a folder holding an indexed deny path is refused', async () => {
+	it('a Bash command that works in a folder holding an indexed deny path is not refused for it', async () => {
 		const proj = path.join(tmp, 'bashproj');
 		put(path.join(proj, 'sub', 'secret'));
 		const scope = {roots: [proj], index: fakeIndex([path.join(proj, 'sub', 'secret')])};
-		assert.equal((await bashRulesVerdict(analyzeBash('tar -czf a.tgz sub', proj), scope)).decision, 'deny');
+		assert.equal((await bashRulesVerdict(analyzeBash('tar -czf a.tgz sub', proj), scope)).decision, 'allow');
 		assert.equal((await bashRulesVerdict(analyzeBash('cat sub/other', proj), scope)).decision, 'allow');
 	});
 

@@ -45,9 +45,9 @@ describe('Bash against an ask-write path (package.json)', () => {
 		for (const c of cmds) assert.equal(await bash(c), `deny:${POLICY_DENY.rulesBashAsk}`, c);
 	});
 
-	it('a folder operation that covers the file is denied too', async () => {
-		for (const c of ['rm -rf .', 'mv ../web ../web2', 'rm -r ../web']) {
-			assert.match(await bash(c), /^deny:/, c);
+	it('a folder operation that only holds the file is not refused for it: the rules close named paths', async () => {
+		for (const c of ['mv ../web ../web2', 'cp -r . /tmp/web-copy']) {
+			assert.equal(await bash(c), 'pass', c);
 		}
 	});
 
