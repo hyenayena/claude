@@ -2,7 +2,7 @@ import {existsSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import type * as Public from '../../../rules/src/public.js';
 
-export type {Expansion, PathPolicy, PolicyRequest, RulesIndexReader, RulesScope, RulesVerdict} from '../../../rules/src/public.js';
+export type {Expansion, PathPolicy, PolicyRequest, RulesIndexReader, RulesScope, RulesVerdict, Verdict} from '../../../rules/src/public.js';
 
 type Api = typeof Public;
 
@@ -24,6 +24,12 @@ export const setRulesForTests = (on: boolean): void => {
 };
 
 export const rulesInstalled = (): boolean => api !== undefined;
+
+/** The whole rules module, for the tests that run its conformance kit against claude's enforcement. */
+export const rulesKitForTests = (): Api => {
+	if (loaded === undefined) throw new Error('The rules module is not installed: its conformance kit cannot run');
+	return loaded;
+};
 
 export const NO_RULES_NOTICE = 'The rules module is not installed, so this chat has no tools: it only talks (install it: mod install rules).';
 

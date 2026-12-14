@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import {mkdirSync} from 'node:fs';
 import path from 'node:path';
 import {after, afterEach, beforeEach, describe, it} from 'node:test';
-import {checkConformance, conformanceFixture, sharedDenied as rulesSharedDenied, type Verdict} from '../../rules/src/public.js';
 import {buildChatOptions, buildOptions, resolvePaths, withoutTools, withProjects} from '../src/config.js';
 import {buildSandbox} from '../src/chat/sandbox.js';
-import {resetRulesCaches, rulesInstalled, setRulesForTests} from '../src/deps/rules.js';
+import {resetRulesCaches, rulesInstalled, rulesKitForTests, setRulesForTests, type Verdict} from '../src/deps/rules.js';
 import {buildScope, classifyEditTarget, isPathAllowed, rulesFor, type PolicyPaths} from '../src/policy.js';
 import type {Credential} from '../src/types.js';
 
+const {checkConformance, conformanceFixture, resolvePolicy, sharedDenied: rulesSharedDenied} = rulesKitForTests();
 const fx = conformanceFixture('claude');
 after(fx.remove);
 beforeEach(() => resetRulesCaches());
@@ -36,7 +36,7 @@ describe('claude follows the rules module', () => {
 	it('its file checks are at least as strict as the shared policy', async () => {
 		const paths = await policyPaths();
 		const scope = buildScope(paths, fx.paths.home);
-		const policy = await (await import('../../rules/src/public.js')).resolvePolicy({...fx.request, provider: 'claude'});
+		const policy = await resolvePolicy({...fx.request, provider: 'claude'});
 		const judge = async (p: string, access: 'read' | 'write'): Promise<Verdict> => {
 			if (access === 'read') {
 				if (!(await isPathAllowed(p, scope))) return 'deny';

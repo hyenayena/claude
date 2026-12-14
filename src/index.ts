@@ -69,6 +69,14 @@ const plugin: ModulePlugin = host => {
 	const off = registerChatProvider(provider);
 	if (off) unregisterProvider = off;
 	else log.warn('chat provider not registered');
+	// A reload (mod reload): the provider leaves chat (a chat of it ends there) and this copy's requests stop.
+	host.onDispose?.(() => {
+		releaseProvider();
+		abortAll();
+		active.clear();
+		if (exitHookInstalled) process.off('exit', abortAll);
+		exitHookInstalled = false;
+	});
 	return commands;
 };
 
