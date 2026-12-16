@@ -30,6 +30,7 @@ import {adoptTranscripts} from './chat/adopt.js';
 import {readSessionTitle, transcriptFile} from './chat/title.js';
 import {openSource, type ChatOpen, type ClaudeSource} from './chat/open.js';
 import {hostCall, hostedExtras, hostFeeds} from './chat/hosted.js';
+import type {ClaudeChatHandle} from './chat/handle.js';
 import {isInteractive, makeScrub, type AskEnv, type ChatProvider, type ChatSession, type Origin, type OpenedChat, type OpenEnv, type OpenRequest, type RunningInfo} from './deps/chat.js';
 import type {Credential, CredentialInfo, QueryFn} from './types.js';
 
@@ -178,7 +179,7 @@ export const createClaudeProvider = (hub: SessionHub, deps: ClaudeDeps): ChatPro
 		profiles: true,
 		redact: text => redactor(active)(text),
 
-		hostCall: (op, arg) => hostCall(hub, op, arg),
+		hostCall: (op, arg, session) => hostCall(hub, op, arg, session),
 		hostedExtras: session => hostedExtras(session, hub, {credOpts, redact: text => redactor(active)(text), log, ...(deps.shellTmp && {shellTmp: deps.shellTmp})}),
 		hostFeeds: session => hostFeeds(session, {credOpts, redact: text => redactor(active)(text), log, ...(deps.shellTmp && {shellTmp: deps.shellTmp})}),
 
@@ -230,7 +231,7 @@ export const createClaudeProvider = (hub: SessionHub, deps: ClaudeDeps): ChatPro
 		title: id => readSessionTitle(transcriptOf(id)),
 		rename: async (id, name) => {
 			await appendFile(transcriptOf(id), `${JSON.stringify({type: 'custom-title', customTitle: name, sessionId: id})}\n`);
-			if (hub.openSession?.sessionId === id) hub.openSession.setTitle(name);
+			for (const open of hub.open.keys()) if (open.sessionId === id) (open as ClaudeChatHandle).setTitle(name);
 		},
 		projectDir: () => paths().projectDir,
 
@@ -318,17 +319,36 @@ export const createClaudeProvider = (hub: SessionHub, deps: ClaudeDeps): ChatPro
 		},
 	};
 
+	/** The hub's "open chat" is the one opened last; live settings and the account pin reach every open chat. */
+	const pointHub = (): void => {
+		const last = [...hub.open.entries()].at(-1);
+		if (!last) {
+			hub.openKeyOnly = false;
+			hub.openSession = undefined;
+			hub.applyOpenChat = undefined;
+			hub.setOpenTier = undefined;
+			hub.refreshOpenPin = undefined;
+			return;
+		}
+		hub.openSession = last[0] as ClaudeChatHandle;
+		hub.openKeyOnly = last[1].keyOnly;
+		hub.applyOpenChat = patch => {
+			for (const e of hub.open.values()) e.applyLive(patch);
+		};
+		hub.setOpenTier = last[1].setTier;
+		hub.refreshOpenPin = () => {
+			for (const e of hub.open.values()) e.refreshPin();
+		};
+	};
+
 	const track = (source: ClaudeSource, keyOnly: boolean): OpenedChat => {
 		const {session} = source;
 		active = source.cred;
 		const lifetime = new AbortController();
 		const unregister = deps.registerAbort?.(lifetime);
 		lifetime.signal.addEventListener('abort', () => session.close());
-		hub.openSession = session;
-		hub.applyOpenChat = source.applyLive;
-		hub.setOpenTier = source.setTier;
-		hub.refreshOpenPin = source.pin.refresh;
-		hub.openKeyOnly = keyOnly;
+		hub.open.set(session, {applyLive: source.applyLive, setTier: source.setTier, forget: rule => session.forget(rule), refreshPin: source.pin.refresh, keyOnly});
+		pointHub();
 		return {
 			session,
 			scrub: source.scrub,
@@ -350,13 +370,8 @@ export const createClaudeProvider = (hub: SessionHub, deps: ClaudeDeps): ChatPro
 				try {
 					await source.flush();
 				} finally {
-					if (hub.openSession === session) {
-						hub.openKeyOnly = false;
-						hub.openSession = undefined;
-						hub.applyOpenChat = undefined;
-						hub.setOpenTier = undefined;
-						hub.refreshOpenPin = undefined;
-					}
+					hub.open.delete(session);
+					pointHub();
 				}
 			},
 		};

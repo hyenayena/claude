@@ -16,6 +16,9 @@ import type {createStore} from './store.js';
 import type {CredentialInfo} from './types.js';
 
 const SUBSCRIPTION_NOTICE_VERSION = 2;
+/** Chats of this process working at once, and open at once (the service holds several; the user chose four working). */
+export const MAX_WORKING = 4;
+export const MAX_OPEN = 8;
 const SUBSCRIPTION_NOTICE =
 	"Notice: you are using your own Claude subscription through Claude Code's own sign-in (or CLAUDE_CODE_OAUTH_TOKEN from your environment). Anthropic allows this for ordinary, individual use of Claude Code and the Agent SDK by the plan's purchaser; yena does not store or pass on Claude.ai credentials and does not switch accounts at a usage limit. Use only accounts that are your own (Anthropic's Consumer Terms do not allow sharing accounts). Do not share this setup or run it for others; see README \"Policy caveat\". API keys are recommended for everyone and for anything else (\"claude auth add\" or ANTHROPIC_API_KEY).";
 
@@ -24,16 +27,22 @@ export const isMissingModule = (err: unknown): boolean => {
 	return code === 'ERR_MODULE_NOT_FOUND' || code === 'MODULE_NOT_FOUND' || code === 'ERR_PACKAGE_PATH_NOT_EXPORTED';
 };
 
+export type OpenEntry = {applyLive: (patch: LivePatch) => void; setTier: (tier: Tier | 'auto') => void; forget: (rule: string) => void; refreshPin: () => void; keyOnly: boolean};
+
 type Acquired = {ok: true; release: () => void} | {ok: false; holder?: LockInfo; unknown?: true};
 
 export type SessionHub = {
 	readonly store: ReturnType<typeof createStore>;
 	readonly credOpts: CredentialOpts;
 	readonly log: Logger;
-	chatOpen: boolean;
+	/** Any chat open in this process (the service holds several at once). */
+	readonly chatOpen: boolean;
 	askRunning: boolean;
 	askAbort: (() => void) | undefined;
+	/** The chat opened last in this process (the service holds several: `open` has them all). */
 	openSession: ClaudeChatHandle | undefined;
+	/** Every chat open in this process, with what changes it while it runs. */
+	readonly open: Map<ChatSession, OpenEntry>;
 	// The chat of yena's service that this window shows (chat's host): live settings go there.
 	hostedSession: ChatSession | undefined;
 	forgetOpenRule: ((rule: string) => void) | undefined;
@@ -51,7 +60,9 @@ export type SessionHub = {
 	acquireAsk(): Promise<() => void>;
 	routeChat(req: ChatRouteRequest): ChatRoute;
 	turnBusy(holder: LockInfo | undefined): string;
-	chatTurnLock(): TurnLock;
+	chatTurnLock(session?: () => ChatSession | undefined): TurnLock;
+	/** The chats of this process working right now (a turn, a pending question or permission). */
+	readonly working: number;
 	peekLock(): Promise<{free: boolean; title?: string}>;
 	showRetiredOnce(ctx: Pick<CommandContext, 'print'>): Promise<void>;
 	showNoticeOnce(cred: CredentialInfo, ctx: Pick<CommandContext, 'print'>): Promise<void>;
@@ -66,14 +77,30 @@ export const createSessionHub = (
 ): SessionHub => {
 	const {dataDir, env} = deps;
 
+	let chatsOpen = 0;
+	// The turns of this process's chats: the file lock and the control socket are held while any of them works, so
+	// another yena sees this one busy, while the chats of the service work side by side (at most MAX_WORKING).
+	const turns = new Set<{session: () => ChatSession | undefined}>();
+	let shared: TurnLock | undefined;
+	const workingSessions = (): ChatSession[] => [...turns].flatMap(t => {
+		const s = t.session();
+		return s && s.state !== 'closed' ? [s] : [];
+	});
+
 	const hub: SessionHub = {
 		store,
 		credOpts,
 		log,
-		chatOpen: false,
+		get chatOpen() {
+			return chatsOpen > 0;
+		},
+		get working() {
+			return turns.size;
+		},
 		askRunning: false,
 		askAbort: undefined,
 		openSession: undefined,
+		open: new Map(),
 		hostedSession: undefined,
 		forgetOpenRule: undefined,
 		applyOpenChat: undefined,
@@ -117,13 +144,13 @@ export const createSessionHub = (
 		},
 
 		claimBusy: kind => {
-			if (kind === 'chat') hub.chatOpen = true;
+			if (kind === 'chat') chatsOpen++;
 			else hub.askRunning = true;
 			let released = false;
 			return () => {
 				if (released) return;
 				released = true;
-				if (kind === 'chat') hub.chatOpen = false;
+				if (kind === 'chat') chatsOpen = Math.max(0, chatsOpen - 1);
 				else hub.askRunning = false;
 			};
 		},
@@ -206,7 +233,7 @@ export const createSessionHub = (
 
 		routeChat: req => {
 			if (hub.askRunning) throw new Error('An ask is already running');
-			if (hub.chatOpen) throw new Error('A chat is already open');
+			if (chatsOpen >= MAX_OPEN) throw new Error(`${MAX_OPEN} chats are open here, the most at once; end one first`);
 			const dir = hub.sessionsDir();
 			if (dir) {
 				let seen: ReturnType<typeof readHolder> = {};
@@ -215,7 +242,8 @@ export const createSessionHub = (
 				} catch (err) {
 					log.warn('session lock unreadable', {error: errClass(err)});
 				}
-				const h = seen.holder;
+				// The lock of this process's own working chats: another chat opens beside them.
+				const h = seen.holder && !(seen.holder.where === 'local' && seen.holder.pid === process.pid && turns.size > 0) ? seen.holder : undefined;
 				if (h) {
 					if (req.attach && h.where === 'runner' && h.kind === 'chat' && h.socket) {
 						return {kind: 'attach', socketPath: runnerSocketPath(dir), release: hub.claimBusy('chat')};
@@ -231,19 +259,62 @@ export const createSessionHub = (
 		turnBusy: holder =>
 			`${hub.busyMessage(holder).replace(/ Wait for it or run "chat stop"\.$/, '')} Your message stays in the input; send it when that session is done.`,
 
-		chatTurnLock: () =>
-			createTurnLock({
-				dir: hub.sessionsDir(),
-				kind: 'chat',
-				where: 'local',
-				sessionId: () => hub.openSession?.sessionId,
-				status: startedAt => hub.localStatus('chat', startedAt),
-				stop: async () => {
-					await hub.openSession?.interrupt().catch(() => {});
+		chatTurnLock: session => {
+			const entry = {session: session ?? (() => hub.openSession)};
+			let held = false;
+			return {
+				get held() {
+					return held;
 				},
-				busy: hub.turnBusy,
-				log,
-			}),
+				acquire() {
+					if (held) return;
+					if (turns.size >= MAX_WORKING) throw new Error(`${MAX_WORKING} chats are working right now, the most at once. Your message stays in the input; send it when one of them is done.`);
+					if (turns.size === 0) {
+						const lock = createTurnLock({
+							dir: hub.sessionsDir(),
+							kind: 'chat',
+							where: 'local',
+							sessionId: () => workingSessions()[0]?.sessionId,
+							status: startedAt => {
+								const all = workingSessions();
+								const pending = all.reduce((n, s) => n + s.pendingPermissions.length, 0);
+								const first = all[0];
+								const id = first?.sessionId;
+								return {
+									kind: 'chat',
+									where: 'local',
+									state: pending > 0 ? 'waiting-permission' : all.some(s => s.state === 'running') ? 'running' : 'idle',
+									startedAt,
+									pending,
+									queued: 0,
+									attached: true,
+									...(first?.title && {title: all.length > 1 ? `${first.title} (+${all.length - 1})` : first.title}),
+									...(id && {sessionId8: id.slice(0, 8)}),
+								};
+							},
+							stop: async () => {
+								await Promise.all(workingSessions().map(s => s.interrupt().catch(() => {})));
+							},
+							busy: hub.turnBusy,
+							log,
+						});
+						lock.acquire();
+						shared = lock;
+					}
+					turns.add(entry);
+					held = true;
+				},
+				release() {
+					if (!held) return;
+					held = false;
+					turns.delete(entry);
+					if (turns.size === 0) {
+						shared?.release();
+						shared = undefined;
+					}
+				},
+			};
+		},
 
 		peekLock: async () => {
 			const dir = hub.sessionsDir();

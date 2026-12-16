@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {afterEach, mock, test} from 'node:test';
 import type {CommandBridge, CommandRunRequest, CommandRunResult} from '../../../../src/api.js';
 import type {ChatEvent} from '../../src/deps/chat.js';
-import {PERMISSION_IDLE_MS} from '../../src/chat/permission.js';
+const WEEK = 7 * 24 * 60 * 60 * 1000;
 import {RemoteChatSession, type RemoteOptions} from '../../src/chat/remote-session.js';
 import {createDecoder, encodeFrame, type ClientFrame, type RunnerFrame, type Snapshot} from '../../src/runner/protocol.js';
 import {makeFakeLog} from '../helpers/fake-log.js';
@@ -145,24 +145,17 @@ test('an approval for one id does not carry over to another id', async () => {
 	assert.deepEqual(seen, []);
 });
 
-test('a console prompt that nobody answers is cancelled after the idle limit', async () => {
+test('a console prompt that nobody answers waits without a time limit', async () => {
 	const r = await fakeRunner();
 	const seen: Array<boolean | undefined> = [];
 	const s = await connect(r.socketPath, {commandBridge: confirming(seen)});
 	cleanup.push(() => s.close());
-	const events: ChatEvent[] = [];
-	s.subscribe(e => events.push(e));
-	r.send({type: 'bridgeAsk', id: 'a1', request: {line: 'exit', command: 'exit', caller: 'yena'}});
-	await r.until(() => s.pendingPermissions.length === 1);
 	mock.timers.enable({apis: ['setTimeout']});
-	r.send({type: 'bridgeAsk', id: 'a2', request: {line: 'exit', command: 'exit', caller: 'yena'}});
-	await immediately(() => s.pendingPermissions.length === 2);
-	mock.timers.tick(PERMISSION_IDLE_MS + 1);
-	assert.equal(s.pendingPermissions.length, 1, 'the prompt armed under the mock clock is gone');
-	await immediately(() => r.frames.some(f => f.type === 'bridgeConfirm'));
-	const confirm = r.frames.filter((f): f is Extract<ClientFrame, {type: 'bridgeConfirm'}> => f.type === 'bridgeConfirm').find(f => f.id === 'a2');
-	assert.deepEqual(confirm, {v: 1, type: 'bridgeConfirm', id: 'a2', ok: false});
-	assert.ok(events.some(e => e.type === 'permission-resolved'));
+	r.send({type: 'bridgeAsk', id: 'a1', request: {line: 'exit', command: 'exit', caller: 'yena'}});
+	await immediately(() => s.pendingPermissions.length === 1);
+	mock.timers.tick(WEEK);
+	assert.equal(s.pendingPermissions.length, 1);
+	assert.equal(r.frames.some(f => f.type === 'bridgeConfirm'), false);
 });
 
 test('a remote permission is never answered by the mirror on its own', async () => {
@@ -175,7 +168,7 @@ test('a remote permission is never answered by the mirror on its own', async () 
 	const s = await connect(r.socketPath);
 	cleanup.push(() => s.close());
 	mock.timers.enable({apis: ['setTimeout']});
-	mock.timers.tick(PERMISSION_IDLE_MS * 2);
+	mock.timers.tick(WEEK);
 	await new Promise(res => setImmediate(res));
 	assert.equal(s.pendingPermissions.length, 1);
 	assert.equal(r.frames.some(f => f.type === 'answer'), false);

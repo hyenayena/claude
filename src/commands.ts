@@ -170,7 +170,7 @@ export const createClaude = (deps: ClaudeDeps): {commands: Command[]; provider: 
 				if (value !== 'remove') return;
 				const now = (await store.read()).allowedCommands ?? [];
 				await store.update({allowedCommands: now.filter(c => c !== rule)});
-				if (hub.openSession) hub.openSession.forget(rule);
+				if (hub.open.size > 0) for (const e of hub.open.values()) e.forget(rule);
 				else hub.forgetOpenRule?.(rule);
 				log.info('permission rule removed');
 				await refreshRules();
@@ -183,7 +183,7 @@ export const createClaude = (deps: ClaudeDeps): {commands: Command[]; provider: 
 	};
 
 	const chatRunning = (): boolean => {
-		if (hub.openSession?.state === 'running' || hub.hostedSession?.state === 'running') return true;
+		if ([...hub.open.keys()].some(s => s.state === 'running') || hub.hostedSession?.state === 'running') return true;
 		const dir = hub.sessionsDir();
 		return dir !== undefined && readHolder(dir).holder !== undefined;
 	};

@@ -16,7 +16,7 @@ import {PlanTracker} from './plan.js';
 import {type PlanItem} from '../deps/chat.js';
 import {MAX_DURATION_MS, TurnStats} from '../deps/chat.js';
 import {type ChatUsage, subtract, UsageMeter} from '../deps/chat.js';
-import {MAX_QUEUE, PERMISSION_IDLE_MS, type PermissionPrompter, sdkPermissionMode} from './permission.js';
+import {MAX_QUEUE, type PermissionPrompter, sdkPermissionMode} from './permission.js';
 import {type AuditEntry, type CancelCause, type ChatMode, MODE_CYCLE, type PermissionDecision, type PermissionRequest} from '../deps/chat.js';
 
 const FIRST_OUTPUT: ReadonlySet<UiEvent['kind']> = new Set(['text-delta', 'text', 'thinking', 'thinking-tokens', 'tool-input', 'tool-use']);
@@ -108,7 +108,6 @@ type Entry = {
 	req: PermissionRequest;
 	resolve: (d: PermissionDecision) => void;
 	handle: Handle | undefined;
-	idleTimer: NodeJS.Timeout;
 	detach: () => void;
 	at: number;
 };
@@ -647,11 +646,6 @@ export class ChatSession implements ChatController, PermissionPrompter {
 		if (this.queue.length >= MAX_QUEUE) return cancelNow('replaced');
 
 		return new Promise<PermissionDecision>(resolve => {
-			const idleTimer = setTimeout(() => {
-				const e = this.queue.find(x => x.req.id === req.id);
-				if (e) this.settle(e, {kind: 'cancel', cause: 'timeout'});
-			}, PERMISSION_IDLE_MS);
-			idleTimer.unref();
 			const onAbort = () => {
 				const e = this.queue.find(x => x.req.id === req.id);
 				if (e) this.settle(e, {kind: 'cancel', cause: 'aborted'});
@@ -661,7 +655,6 @@ export class ChatSession implements ChatController, PermissionPrompter {
 				req,
 				resolve,
 				handle: this.handle,
-				idleTimer,
 				detach: () => signal.removeEventListener('abort', onAbort),
 				at: Date.now(),
 			};
@@ -1251,7 +1244,6 @@ export class ChatSession implements ChatController, PermissionPrompter {
 		const i = this.queue.indexOf(entry);
 		if (i < 0) return;
 		this.queue.splice(i, 1);
-		clearTimeout(entry.idleTimer);
 		entry.detach();
 		const tool = toolNameOf(entry.req);
 		this.log.info('permission resolved', {

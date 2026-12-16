@@ -44,24 +44,29 @@ export function readLivePatch(v: unknown): LivePatch {
 	return out;
 }
 
-/** In yena's service: what a window asks of the chat open here (its Chat tab, "claude tier", a removed rule). */
-export async function hostCall(hub: SessionHub, op: string, arg: unknown): Promise<unknown> {
+/** In yena's service: what a window asks of a chat open here (its Chat tab, "claude tier", a removed rule); `session`: that chat. */
+export async function hostCall(hub: SessionHub, op: string, arg: unknown, session?: ChatSession): Promise<unknown> {
+	const entry = session ? hub.open?.get(session) : undefined;
 	switch (op) {
 		case 'applyLive': {
 			const patch = readLivePatch(arg);
-			if (!hub.applyOpenChat) throw new Error('No chat is open');
-			hub.applyOpenChat(patch);
+			const apply = entry?.applyLive ?? hub.applyOpenChat;
+			if (!apply) throw new Error('No chat is open');
+			apply(patch);
 			return undefined;
 		}
 		case 'setTier': {
 			if (arg !== 'auto' && !isTier(arg)) throw new Error('Unknown tier');
-			if (!hub.setOpenTier) throw new Error('No chat is open');
-			hub.setOpenTier(arg as Tier | 'auto');
+			const set = entry?.setTier ?? hub.setOpenTier;
+			if (!set) throw new Error('No chat is open');
+			set(arg as Tier | 'auto');
 			return undefined;
 		}
 		case 'forget': {
 			if (typeof arg !== 'string' || arg.length > 4096) throw new Error('Invalid rule');
-			hub.openSession?.forget(arg);
+			if (entry) entry.forget(arg);
+			else if (hub.open?.size) for (const e of hub.open.values()) e.forget(arg);
+			else hub.openSession?.forget(arg);
 			return undefined;
 		}
 		default:

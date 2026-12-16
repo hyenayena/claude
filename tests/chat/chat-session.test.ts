@@ -5,7 +5,7 @@ import {AUTH_MESSAGE, RESUME_MESSAGE} from '../../src/session.js';
 import type {ChatQueryFn} from '../../src/types.js';
 import {ChatSession} from '../../src/chat/chat-session.js';
 import type {ChatEvent} from '../../src/deps/chat.js';
-import {MAX_QUEUE, PERMISSION_IDLE_MS, type PermissionPrompter} from '../../src/chat/permission.js';
+import {MAX_QUEUE, type PermissionPrompter} from '../../src/chat/permission.js';
 import {type PermissionDecision, type PermissionRequest} from '../../src/deps/chat.js';
 import type {Clock} from '../../src/deps/chat.js';
 import {SHELL_LIMITS} from '../../src/deps/chat.js';
@@ -744,16 +744,15 @@ test('an abort signal cancels only its own prompt', async () => {
 	await b;
 });
 
-test('the idle cap cancels a prompt with cause timeout', async t => {
+test('a prompt waits without a time limit until it is answered', async t => {
 	t.mock.timers.enable({apis: ['setTimeout']});
-	const {session, events} = setup();
+	const {session} = setup();
 	const p = session as unknown as PermissionPrompter;
 	const r = p.request(toolReq('a'), never());
-	t.mock.timers.tick(PERMISSION_IDLE_MS - 1);
+	t.mock.timers.tick(7 * 24 * 60 * 60 * 1000);
 	assert.equal(session.pendingPermissions.length, 1);
-	t.mock.timers.tick(1);
-	assert.deepEqual(await r, {kind: 'cancel', cause: 'timeout'});
-	assert.ok(events.some(e => e.type === 'audit' && e.entry.outcome === 'cancelled'));
+	session.close();
+	assert.equal((await r).kind, 'cancel');
 });
 
 test('setMode emits an event, rejects unknown modes and reset restores default', () => {

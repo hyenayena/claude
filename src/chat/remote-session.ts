@@ -16,7 +16,6 @@ import type {PlanItem} from '../deps/chat.js';
 import type {ClaudeChatHandle} from './handle.js';
 import type {Tier} from '../deps/chat.js';
 import type {RateLimitInfo} from '../deps/chat.js';
-import {PERMISSION_IDLE_MS} from './permission.js';
 import {MODE_CYCLE} from '../deps/chat.js';
 import type {ChatMode, PermissionDecision, PermissionRequest, ToolRequest} from '../deps/chat.js';
 
@@ -42,7 +41,6 @@ export type RemoteOptions = {
 type Local = {
 	req: ToolRequest;
 	resolve: (ok: boolean) => void;
-	timer: NodeJS.Timeout;
 	detach: () => void;
 };
 
@@ -609,15 +607,13 @@ export class RemoteChatSession implements ClaudeChatHandle {
 				always: false,
 				oversize: false,
 			};
-			const entry: Local = {req: request, resolve, timer: undefined as unknown as NodeJS.Timeout, detach: () => {}};
+			const entry: Local = {req: request, resolve, detach: () => {}};
 			const cancel = (): void => {
 				if (!this.locals.includes(entry)) return;
 				this.dropLocal(entry);
 				this.emit({type: 'permission-resolved', id: request.id, pending: this.pendingPermissions.length});
 				resolve(false);
 			};
-			entry.timer = setTimeout(cancel, PERMISSION_IDLE_MS);
-			entry.timer.unref();
 			signal?.addEventListener('abort', cancel, {once: true});
 			entry.detach = () => signal?.removeEventListener('abort', cancel);
 			this.locals.push(entry);
@@ -628,7 +624,6 @@ export class RemoteChatSession implements ClaudeChatHandle {
 	private dropLocal(entry: Local): void {
 		const at = this.locals.indexOf(entry);
 		if (at >= 0) this.locals.splice(at, 1);
-		clearTimeout(entry.timer);
 		entry.detach();
 	}
 

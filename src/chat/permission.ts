@@ -14,7 +14,8 @@ export interface PermissionPrompter {
 	setMode?(mode: ChatMode): void;
 }
 
-export const PERMISSION_IDLE_MS = 15 * 60 * 1000;
+// A question or permission waits for the user without a time limit (until the chat ends): the service keeps it while
+// no window shows the chat, and the next window that opens the chat asks it.
 export const MAX_QUEUE = 16;
 
 export const BASH_TEXT_NOTE =

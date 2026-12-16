@@ -147,14 +147,17 @@ test('open with no stored key refuses a non-interactive origin on every path and
 	await closeAll(chat);
 });
 
-test('a second open is refused while a chat is open and allowed after flush', async () => {
+test('a second chat opens beside the first (the service holds several); each closes on its own', async () => {
 	const s = await setup();
 	const first = await s.open({origin: 'user'});
 	assert.ok(first);
-	await assert.rejects(s.open({origin: 'user'}), {message: 'A chat is already open'});
+	const second = await s.open({origin: 'user'});
+	assert.ok(second);
+	assert.notEqual(first.session, second.session);
 	await closeAll(first);
 	const again = await s.open({origin: 'user'});
 	assert.ok(again);
+	await closeAll(second);
 	await closeAll(again);
 });
 

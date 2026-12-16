@@ -37,6 +37,26 @@ test('in the service a host call reaches the open chat, and is refused without o
 	await assert.rejects(hostCall(hub, 'exec', 'rm'), /Unknown call/);
 });
 
+test('in the service a host call for one of several open chats reaches that chat; a rule removed reaches them all', async () => {
+	const hub = {...fakeHub(), open: new Map()} as unknown as SessionHub;
+	const seen: unknown[] = [];
+	const entry = (name: string) => ({
+		applyLive: (p: unknown) => void seen.push([name, 'live', p]),
+		setTier: (t: unknown) => void seen.push([name, 'tier', t]),
+		forget: (r: string) => void seen.push([name, 'forget', r]),
+		refreshPin: () => {},
+		keyOnly: false,
+	});
+	const a = {} as ChatSession;
+	const b = {} as ChatSession;
+	hub.open.set(a, entry('a'));
+	hub.open.set(b, entry('b'));
+	await hostCall(hub, 'setTier', 'strong', b);
+	await hostCall(hub, 'applyLive', {fastMode: true}, a);
+	await hostCall(hub, 'forget', 'Bash(ls:*)');
+	assert.deepEqual(seen, [['b', 'tier', 'strong'], ['a', 'live', {fastMode: true}], ['a', 'forget', 'Bash(ls:*)'], ['b', 'forget', 'Bash(ls:*)']]);
+});
+
 test("a window that shows a hosted chat sends its live settings there and lets go when it leaves", async () => {
 	const hub = fakeHub();
 	const calls: unknown[] = [];
