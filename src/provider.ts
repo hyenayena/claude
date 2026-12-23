@@ -1,7 +1,7 @@
 import {appendFile} from 'node:fs/promises';
 import type {ClaudeDeps} from './commands.js';
 import {tuningFromState} from './chat-prefs.js';
-import {diskCommands} from './disk-commands.js';
+import {BUILTIN_COMMANDS, diskCommands} from './disk-commands.js';
 import {
 	accountOfCredential,
 	allSecrets,
@@ -277,7 +277,7 @@ export const createClaudeProvider = (hub: SessionHub, deps: ClaudeDeps): ChatPro
 		commandHints: () =>
 			hub.openSession && hub.openSession.state !== 'closed' && hub.openSession.commands.length > 0
 				? [...hub.openSession.commands]
-				: diskCommands(paths().configDir),
+				: [...BUILTIN_COMMANDS, ...diskCommands(paths().configDir)],
 
 		describe: async (_session?: ChatSession) => {
 			const state = await store.read();

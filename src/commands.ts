@@ -44,7 +44,9 @@ const ruleKind = (rule: string): string =>
 			? 'Console command allowed with "always"'
 			: rule.startsWith('web:')
 				? 'Host WebFetch may reach without asking'
-				: 'Bash command allowed with "always"';
+				: rule.endsWith(' *')
+					? 'Bash commands of this kind, with any arguments, allowed with "always"'
+					: 'Bash command allowed with "always"';
 
 export type ClaudeDeps = {
 	dataDir: string;

@@ -266,4 +266,6 @@ chat new
 - `npm install --prefix` on a completely fresh clone through `bin/install` has not been tested end to end.
 
 ## Permissions that persist
+"Always" for a Bash command of a known kind covers the kind (claude 0.47.14, `src/chat/bash-pattern.ts`): `npm test *`, `npm run build *`, `git commit *`, `cargo check *`, `pytest *`. The line is split into its simple commands and runs without asking only when each one has an allowed kind (or is a filter such as `tail`, or a `cd` into a project); anything the splitter is not sure of (variables, `$(…)`, redirections to files, `&`), an option that runs another program or writes elsewhere, `git push` and package installs have no kind and are remembered as the exact line, or not at all. A saved kind never skips a flagged command, a rules file or a safety check.
+
 "Always" for a Bash command, an MCP tool (`mcp:<tool>`) or a console command (`cmd:<command> <subcommand path>`) is saved in `state.json` (`allowedCommands`, at most 200) and applies to later chats; the `Claude` settings tab (rows after the model settings, shown when there are rules) lists them, and choosing Remove drops one (also from the open chat). MCP tool calls always ask unless allowed this way (auto mode: the classifier decides first); their prompt shows the tool and its JSON arguments.

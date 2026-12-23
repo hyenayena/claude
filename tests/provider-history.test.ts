@@ -82,5 +82,5 @@ test('lastSession, projectDir and commandHints', async () => {
 	await writeFile(join(dataDir, 'state.json'), JSON.stringify({lastSessionId: B}));
 	assert.equal(await provider.lastSession(), B);
 	assert.equal(provider.projectDir(), paths.projectDir);
-	assert.deepEqual(provider.commandHints(), []);
+	assert.deepEqual(provider.commandHints().map(c => c.name), ['compact', 'context']);
 });

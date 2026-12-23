@@ -40,7 +40,7 @@ export const POLICY_DENY = {
 	background: 'Background execution is not available in the chat.',
 	noSandbox: 'Bash is off in this chat: its sandbox cannot start, and commands never run without it. Tell the user; the file tools still work',
 	sandbox: 'The Bash sandbox could not be updated to the current project isolation, so the command was not run. Try again.',
-	isolation: 'Running an agent in a worktree or remotely is not available in the chat.',
+	isolation: 'Running an agent in a worktree or remotely is not available in the chat; make a separate copy with the console command "project worktree add <project> <branch>" and give the agent its path.',
 	invalidInput: 'The tool input is invalid.',
 	unknownTool: 'That tool is not available in the chat.',
 	rulesBash: `That command names a path the rules close. Only the paths listed are closed, not the folders around them: leave that path out and go on (a command that works in its folder runs). ${BASH_TEXT_NOTE}`,

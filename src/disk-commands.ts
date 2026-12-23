@@ -3,6 +3,12 @@ import path from 'node:path';
 import {isCommandName, type SlashCommandInfo} from './chat/chat-session.js';
 
 const MAX = 200;
+
+// Claude Code's own commands a chat may need before its first message (a resumed one, for example); the full list comes from Claude Code itself.
+export const BUILTIN_COMMANDS: readonly SlashCommandInfo[] = [
+	{name: 'compact', description: 'Summarise the conversation to free up context', argumentHint: '[instructions]'},
+	{name: 'context', description: 'Show what fills the context'},
+];
 const HEAD_BYTES = 4096;
 
 function frontmatter(file: string): Record<string, string> {
@@ -32,7 +38,7 @@ const list = (dir: string): string[] => {
 export function diskCommands(configDir: string): SlashCommandInfo[] {
 	const out: SlashCommandInfo[] = [];
 	const add = (name: string, meta: Record<string, string>) => {
-		if (!isCommandName(name) || out.some(c => c.name === name)) return;
+		if (!isCommandName(name) || BUILTIN_COMMANDS.some(c => c.name === name) || out.some(c => c.name === name)) return;
 		out.push({
 			name,
 			...(meta['description'] && {description: meta['description']}),

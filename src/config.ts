@@ -421,7 +421,7 @@ function projectHint(paths: ClaudePaths): string {
 	return (
 		` Projects to work on are mounted in ${workplace}/<name>, their docs live in ${access.docs}/<name>, stage copies in ${stage}.` +
 		' Every project, its docs and its stages are read-only until the console command "project isolate <name>" makes them writable for the work session;' +
-		' "project list" shows them, "project stage make|apply" copies a project for parallel work and moves the changes back, "project finish" ends the session.'
+		' "project list" shows them, "project stage make|apply" copies a project for parallel work and moves the changes back, "project worktree add <name> <branch>" makes a git worktree of an isolated one for a branch of its own, "project finish" ends the session.'
 	);
 }
 

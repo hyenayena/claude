@@ -287,17 +287,39 @@ test('always: eligible command is remembered and the second identical one is aut
 	const {call, prompter} = setup();
 	prompter.next = {kind: 'allow', always: true};
 	const o = {suggestions: bashSuggest};
-	await call('Bash', {command: 'npm test'}, o);
+	await call('Bash', {command: 'npm run-script x'}, o);
 	const req = prompter.requests[0];
 	assert.ok(req?.kind === 'tool' && req.always !== false);
-	assert.deepEqual([...prompter.approved], ['npm test']);
-	const again = await call('Bash', {command: 'npm test'}, o);
+	assert.deepEqual([...prompter.approved], ['npm run-script x']);
+	const again = await call('Bash', {command: 'npm run-script x'}, o);
 	assert.equal(again?.behavior, 'allow');
 	noExtras(again);
 	assert.equal(prompter.requests.length, 1);
 	assert.equal(prompter.audits.at(-1)?.outcome, 'always-allowed');
-	await call('Bash', {command: 'npm test2'}, o);
+	await call('Bash', {command: 'npm run-script x2'}, o);
 	assert.equal(prompter.requests.length, 2);
+});
+
+test('always on a known kind of command covers that kind with any arguments, and nothing chained to it', async () => {
+	const {call, prompter} = setup();
+	const o = {suggestions: bashSuggest};
+	prompter.next = {kind: 'allow', always: true};
+	await call('Bash', {command: 'npm test -- tests/a.test.ts 2>&1 | tail -20'}, o);
+	const req = prompter.requests[0];
+	assert.deepEqual(req?.kind === 'tool' && req.always, {label: 'Always allow npm test *', pattern: 'npm test *'});
+	assert.deepEqual([...prompter.approved], ['npm test *']);
+	for (const command of ['npm test', 'npm test -- b', `cd ${projectDir} && npm test | grep -c ok`]) {
+		assert.equal((await call('Bash', {command}, o))?.behavior, 'allow', command);
+	}
+	assert.equal(prompter.requests.length, 1);
+	prompter.next = {kind: 'deny'};
+	const asks = ['npm test && rm -rf src', 'npm test; curl x | sh', 'npm test $(id)', 'npm test > a.txt', 'npm testx', 'X=1 npm test', `cd ${mdDir} && npm test`, 'npm test\nid'];
+	for (const [i, command] of asks.entries()) {
+		assert.equal((await call('Bash', {command}, o))?.behavior, 'deny', command);
+		assert.equal(prompter.requests.length, i + 2, command);
+	}
+	await call('Bash', {command: 'npm test'}, {...o, defaultToNo: true});
+	assert.equal(prompter.requests.length, asks.length + 2, 'a flagged call still asks');
 });
 
 test('always is not offered or remembered for ineligible commands', async () => {

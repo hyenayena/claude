@@ -4,6 +4,7 @@ import path from 'node:path';
 import type {CanUseTool, PermissionResult} from '@anthropic-ai/claude-agent-sdk';
 import {classifyEditTarget, createCanUseTool, rulesFor, type Scope} from '../policy.js';
 import {analyzeBash, bashRulesVerdict} from './bash-paths.js';
+import {patternsOf} from './bash-pattern.js';
 import {agentDenial} from './agent-policy.js';
 import {type ConsoleFlags} from './console-tools.js';
 import {LIST_COMMANDS_TOOL, READ_OUTPUT_TOOL, RUN_COMMAND_TOOL} from '../deps/chat.js';
@@ -226,23 +227,24 @@ export function createChatCanUseTool(deps: PermissionBridgeDeps): CanUseTool {
 		const highlights = deps.highlights ? deps.highlights(command) : [];
 		const warn = highlights.some(h => h.level === 'warn');
 		const flagged = b.defaultToNo || b.reasonType === 'safetyCheck' || b.reasonType === 'rule' || b.interaction || warn;
-		if (!flagged && !rulesAsk && prompter.hasApproved(command)) {
+		const patterns = patternsOf(command, {
+			roots: [projectDir, ...((await scope.projects?.())?.roots ?? [])],
+			free: [...(scope.free ?? []), ...(scope.scratch ? [scope.scratch] : [])],
+		});
+		if (!flagged && !rulesAsk && (prompter.hasApproved(command) || patterns?.every(p => prompter.hasApproved(p)))) {
 			prompter.audit({outcome: 'always-allowed', toolName: 'Bash', summary: command});
 			return {behavior: 'allow', updatedInput: input, toolUseID: b.id};
 		}
 		const rulable = (opts.suggestions ?? []).some(
 			s => s.type === 'addRules' && s.rules.some(r => r.toolName === 'Bash'),
 		);
+		const eligible = rulable && !rulesAsk && opts.suppressAlwaysAllowRule !== true && !b.defaultToNo && b.reasonType !== 'safetyCheck' && !warn;
+		// The kinds of command in the line not allowed yet ("npm test *"); without any, only this exact line can be allowed.
+		const wanted = patterns?.filter(p => !prompter.hasApproved(p));
+		const pattern = wanted && wanted.length > 0 ? wanted.join(', ') : undefined;
 		const alwaysOk =
-			rulable &&
-			!rulesAsk &&
-			opts.suppressAlwaysAllowRule !== true &&
-			!b.defaultToNo &&
-			b.reasonType !== 'safetyCheck' &&
-			!warn &&
-			command.length <= ALWAYS_COMMAND_MAX &&
-			!command.includes('\n') &&
-			!command.includes('*');
+			eligible &&
+			(pattern !== undefined || (command.length <= ALWAYS_COMMAND_MAX && !command.includes('\n') && !command.includes('*')));
 		const d = await ask(
 			{
 				kind: 'tool',
@@ -255,13 +257,13 @@ export function createChatCanUseTool(deps: PermissionBridgeDeps): CanUseTool {
 				...(b.cliNote && {cliNote: b.cliNote}),
 				highlights,
 				defaultToNo: b.defaultToNo,
-				always: alwaysOk ? {label: ALWAYS_LABEL} : false,
+				always: !alwaysOk ? false : pattern === undefined ? {label: ALWAYS_LABEL} : {label: `Always allow ${pattern}`, pattern},
 				oversize: command.length > BASH_REVIEW_MAX,
 			},
 			opts.signal,
 		);
 		if (d.kind === 'allow') {
-			if (d.always === true && alwaysOk) prompter.remember(command);
+			if (d.always === true && alwaysOk) for (const key of pattern === undefined ? [command] : wanted!) prompter.remember(key);
 			return {behavior: 'allow', updatedInput: input, toolUseID: b.id};
 		}
 		return denyFor(d, b.id);
