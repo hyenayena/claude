@@ -10,7 +10,7 @@ import type {CacheInfo} from './router.js';
 import type {ProviderCommand, TaskInfo, Tier} from '../deps/chat.js';
 import {InputQueue} from './input-queue.js';
 import {classifyFailure, failureMessage, type FailureKind} from './limits.js';
-import {type Clock, type RateLimitInfo, isTimeContext, SHELL_LIMITS, systemClock} from '../deps/chat.js';
+import {checkImages, type ChatImage, type Clock, type RateLimitInfo, type SendOptions, isTimeContext, SHELL_LIMITS, systemClock} from '../deps/chat.js';
 import {normalize} from './normalize.js';
 import {PlanTracker} from './plan.js';
 import {type PlanItem} from '../deps/chat.js';
@@ -83,7 +83,8 @@ const within = <T>(p: Promise<T>, ms: number, signal?: AbortSignal): Promise<T> 
 		);
 	});
 
-type Routing = {ac: AbortController; steers: string[]; done: Promise<void>};
+type Images = readonly ChatImage[];
+type Routing = {ac: AbortController; steers: {text: string; images: Images}[]; done: Promise<void>};
 
 
 export type SlashCommandInfo = ProviderCommand;
@@ -365,10 +366,14 @@ export class ChatSession implements ChatController, PermissionPrompter {
 		};
 	}
 
-	send(text: string, opts: {command?: boolean; context?: string; time?: string} = {}): void {
+	readonly takesImages = true;
+
+	send(text: string, opts: SendOptions = {}): void {
 		if (this._state === 'closed') throw new Error('The chat is closed');
 		if (this._state === 'running') throw new Error('A request is already running');
 		if (this._needsNewSession) throw new Error(RESUME_MESSAGE);
+		const images = opts.images ?? [];
+		checkImages(images);
 		if (!this.idleCompacting) this.idleCompactDone = false;
 		const command = opts.command === true;
 		const context = !command && !text.startsWith('/') && opts.context ? opts.context : undefined;
@@ -420,20 +425,20 @@ export class ChatSession implements ChatController, PermissionPrompter {
 		this.armTurnTimer(this.timeoutMs);
 		if (this.opts.route && !command && !text.startsWith('/')) {
 			this.emit({type: 'sent', text});
-			this.startRouting(handle, text, lead);
+			this.startRouting(handle, text, lead, images);
 			return;
 		}
-		this.pushUser(handle, text, command, undefined, lead);
+		this.pushUser(handle, text, command, undefined, lead, images);
 		this.emit({type: 'sent', text});
 	}
 
-	private startRouting(handle: Handle, text: string, lead: string[]): void {
+	private startRouting(handle: Handle, text: string, lead: string[], images: Images): void {
 		const routing: Routing = {ac: new AbortController(), steers: [], done: Promise.resolve()};
 		this.routing = routing;
-		routing.done = this.runRoute(handle, text, routing, lead);
+		routing.done = this.runRoute(handle, text, routing, lead, images);
 	}
 
-	private async runRoute(handle: Handle, text: string, routing: Routing, lead: string[]): Promise<void> {
+	private async runRoute(handle: Handle, text: string, routing: Routing, lead: string[], images: Images): Promise<void> {
 		let result: RouteResult | undefined;
 		try {
 			let announced = false;
@@ -464,8 +469,8 @@ export class ChatSession implements ChatController, PermissionPrompter {
 			this._route = info;
 			const previous = cut ? undefined : result?.previous;
 			this.emit({type: 'route', route: info, ...(previous !== undefined && {previous}), source: 'message'});
-			this.pushUser(handle, text, false, undefined, lead);
-			for (const steer of routing.steers) this.pushUser(handle, steer, false, 'next');
+			this.pushUser(handle, text, false, undefined, lead, images);
+			for (const steer of routing.steers) this.pushUser(handle, steer.text, false, 'next', [], steer.images);
 		} finally {
 			if (result?.apply) result.settled?.(applied);
 			if (this.routing === routing) this.routing = undefined;
@@ -513,26 +518,33 @@ export class ChatSession implements ChatController, PermissionPrompter {
 		};
 	}
 
-	steer(text: string): void {
+	steer(text: string, opts: Pick<SendOptions, 'images'> = {}): void {
+		const images = opts.images ?? [];
+		checkImages(images);
 		const handle = this.handle;
 		if (this._state !== 'running' || !handle || this.turnHandle !== handle) throw new Error('No request is running');
 		if (this.pending) throw new Error('The request is being stopped');
 		if (this.routing) {
 			this.log.info('message steered', {chars: text.length, routing: true});
-			this.routing.steers.push(text);
+			this.routing.steers.push({text, images});
 			this.emit({type: 'sent', text});
 			return;
 		}
 		this.log.info('message steered', {chars: text.length});
-		this.pushUser(handle, text, false, 'next');
+		this.pushUser(handle, text, false, 'next', [], images);
 		this.emit({type: 'sent', text});
 	}
 
-	private pushUser(handle: Handle, text: string, command: boolean, priority?: 'next', lead: string[] = []): void {
+	private pushUser(handle: Handle, text: string, command: boolean, priority?: 'next', lead: string[] = [], images: Images = []): void {
+		const blocks = [
+			...lead.map(t => ({type: 'text' as const, text: t})),
+			...images.map(i => ({type: 'image' as const, source: {type: 'base64' as const, media_type: i.mediaType, data: i.data}})),
+			{type: 'text' as const, text},
+		];
 		const message: SDKUserMessage = {
 			...(priority && {priority}),
 			type: 'user',
-			message: {role: 'user', content: lead.length > 0 ? [...lead.map(t => ({type: 'text' as const, text: t})), {type: 'text' as const, text}] : text},
+			message: {role: 'user', content: blocks.length > 1 ? blocks : text},
 			parent_tool_use_id: null,
 			uuid: randomUUID(),
 			session_id: this._sessionId ?? '',

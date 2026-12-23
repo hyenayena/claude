@@ -21,7 +21,7 @@ test('an oversize frame built up over many chunks fails without a newline', () =
 	const dec = createDecoder('toRunner');
 	const chunk = Buffer.alloc(256 * 1024, 0x61);
 	assert.throws(() => {
-		for (let i = 0; i < 6; i++) dec.push(chunk);
+		for (let i = 0; i < 17; i++) dec.push(chunk);
 	}, ProtocolError);
 });
 

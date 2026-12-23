@@ -400,3 +400,19 @@ test('send writes the time context into the frame', async () => {
 	s.send('hi', {time});
 	await r.until(() => r.frames.some(f => f.type === 'send' && (f as {time?: string}).time === time));
 });
+
+test('pictures go in the send and steer frames of a runner that reads them; an older one is told not to take any', async () => {
+	const image = {mediaType: 'image/png' as const, data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC'};
+	const r = await fakeRunner({...SNAPSHOT, images: true});
+	const s = await connect(r.socketPath);
+	cleanup.push(() => s.close());
+	assert.equal(s.takesImages, true);
+	s.send('see', {images: [image]});
+	s.steer('and', {images: [image]});
+	await r.until(() => r.frames.some(f => f.type === 'steer'));
+	assert.deepEqual(r.frames.slice(-2), [{v: 1, type: 'send', text: 'see', images: [image]}, {v: 1, type: 'steer', text: 'and', images: [image]}]);
+	const old = await fakeRunner();
+	const o = await connect(old.socketPath);
+	cleanup.push(() => o.close());
+	assert.equal(o.takesImages, false);
+});

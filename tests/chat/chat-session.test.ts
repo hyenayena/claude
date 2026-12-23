@@ -2051,3 +2051,21 @@ test('command, slash and steer messages carry no time context', async () => {
 	assert.equal(sent[1]?.message.content, 'plain text');
 	assert.deepEqual(sent[3]?.message, {role: 'user', content: 'also'});
 });
+
+test('pictures go as image blocks between the context and the text, also into a running turn', async () => {
+	const {session, queries} = setup();
+	const image = {mediaType: 'image/png' as const, data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC'};
+	const block = {type: 'image', source: {type: 'base64', media_type: 'image/png', data: image.data}};
+	assert.equal(session.takesImages, true);
+	assert.throws(() => session.send('x', {images: [{mediaType: 'image/png', data: 'nope'}]}), /not valid/);
+	assert.equal(session.state, 'idle');
+	session.send('see [Image #1]', {images: [image]});
+	await tick();
+	assert.deepEqual(queries[0]!.sent[0]!.message.content, [block, {type: 'text', text: 'see [Image #1]'}]);
+	session.steer('and [Image #2]', {images: [image]});
+	session.steer('plain');
+	await tick();
+	assert.deepEqual(queries[0]!.sent[1]!.message.content, [block, {type: 'text', text: 'and [Image #2]'}]);
+	assert.equal(queries[0]!.sent[2]!.message.content, 'plain');
+	session.close();
+});

@@ -16,7 +16,7 @@ import type {PlanItem} from '../deps/chat.js';
 import type {ClaudeChatHandle} from './handle.js';
 import type {Tier} from '../deps/chat.js';
 import type {RateLimitInfo} from '../deps/chat.js';
-import {MODE_CYCLE} from '../deps/chat.js';
+import {checkImages, MODE_CYCLE, type SendOptions} from '../deps/chat.js';
 import type {ChatMode, PermissionDecision, PermissionRequest, ToolRequest} from '../deps/chat.js';
 
 export const RPC_TIMEOUT_MS = 10_000;
@@ -82,6 +82,7 @@ export class RemoteChatSession implements ClaudeChatHandle {
 	private _costUsd: number | undefined;
 	private _queued: string[] = [];
 	private _startedAt = Date.now();
+	private _images = false;
 	private lastCommands = '';
 	private lostReported = false;
 	private unwatchCredentials: (() => void) | undefined;
@@ -227,7 +228,13 @@ export class RemoteChatSession implements ClaudeChatHandle {
 		};
 	}
 
-	send(text: string, opts: {command?: boolean; context?: string; time?: string} = {}): void {
+	/** A runner started by an older yena would leave the pictures out unsaid. */
+	get takesImages(): boolean {
+		return this._images;
+	}
+
+	send(text: string, opts: SendOptions = {}): void {
+		checkImages(opts.images ?? []);
 		if (this._state === 'closed') throw new Error('The chat is closed');
 		if (this._state === 'running') throw new Error('A request is already running');
 		if (this._needsNewSession) throw new Error(RESUME_MESSAGE);
@@ -245,12 +252,13 @@ export class RemoteChatSession implements ClaudeChatHandle {
 			}
 		}
 		this._state = 'running';
-		this.write({v: 1, type: 'send', text, ...(opts.command && {command: true}), ...(opts.context && {context: opts.context}), ...(opts.time && {time: opts.time})});
+		this.write({v: 1, type: 'send', text, ...(opts.command && {command: true}), ...(opts.context && {context: opts.context}), ...(opts.time && {time: opts.time}), ...(opts.images?.length && {images: [...opts.images]})});
 	}
 
-	steer(text: string): void {
+	steer(text: string, opts: Pick<SendOptions, 'images'> = {}): void {
+		checkImages(opts.images ?? []);
 		if (this._state !== 'running') throw new Error('No request is running');
-		this.write({v: 1, type: 'steer', text});
+		this.write({v: 1, type: 'steer', text, ...(opts.images?.length && {images: [...opts.images]})});
 	}
 
 	async interrupt(): Promise<void> {
@@ -438,6 +446,7 @@ export class RemoteChatSession implements ClaudeChatHandle {
 		this._costUsd = s.costUsd;
 		this._queued = [...s.queued];
 		this._startedAt = s.startedAt;
+		this._images = s.images === true;
 	}
 
 	private onFrame(frame: RunnerFrame): void {

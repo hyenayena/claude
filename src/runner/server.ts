@@ -339,6 +339,7 @@ export async function runRunner(opts: RunnerOptions): Promise<RunnerHandle> {
 			...(s.costUsd !== undefined && {costUsd: s.costUsd}),
 			queued: [...queued],
 			startedAt,
+			images: true,
 		};
 		return {type: 'snapshot', ...body};
 	};
@@ -528,7 +529,7 @@ export async function runRunner(opts: RunnerOptions): Promise<RunnerHandle> {
 			switch (frame.type) {
 				case 'send':
 					try {
-						s.send(frame.text, {...(frame.command && {command: true}), ...(frame.context !== undefined && {context: frame.context}), ...(frame.time !== undefined && {time: frame.time})});
+						s.send(frame.text, {...(frame.command && {command: true}), ...(frame.context !== undefined && {context: frame.context}), ...(frame.time !== undefined && {time: frame.time}), ...(frame.images && {images: frame.images})});
 					} catch (err) {
 						const error = clip(redact(err instanceof Error ? err.message : 'The message was not sent'), 1000);
 						write(c, {type: 'event', event: {type: 'turn-end', outcome: 'error', error}});
@@ -537,8 +538,9 @@ export async function runRunner(opts: RunnerOptions): Promise<RunnerHandle> {
 					break;
 				case 'steer':
 					try {
-						if (s.state === 'idle') sendWithTime(s, frame.text);
-						else s.steer(frame.text);
+						const pictures = frame.images ? {images: frame.images} : {};
+						if (s.state === 'idle') sendWithTime(s, frame.text, pictures);
+						else s.steer(frame.text, pictures);
 					} catch {
 						write(c, {type: 'event', event: {type: 'steer-failed', text: frame.text}});
 					}

@@ -100,6 +100,8 @@ chat new
 ```
 Then: send `hello`; ask it to read a file; press Esc mid-answer and send another message; paste several lines; try `/foo` (refused), `/help`, `/new`, `/exit`; run `chat continue` again (resumes); resize the terminal during streaming; press Ctrl+C when idle, then Ctrl+C at the main prompt (yena exits). Check the cursor is visible and typing echoes afterwards, and that `ps` shows no leftover `claude` process.
 
+Pictures (claude 0.47.13): a message's pictures go to Claude Code as `image` blocks before its text; a steered message and one waiting for the router keep theirs. A background runner takes them in its `send` and `steer` frames, the only frames that may be larger than 1 MiB (4 MiB), and says so in its snapshot (`images`), so a runner started by an older yena is not sent any. History, titles and the prompt list show the text with its marks.
+
 ### Model router
 
 Claude settings "Model router" (Off by default: nothing below happens, `claude tier` is refused) and "Task classifier" (On by default, only with the router on), plus a model and an effort per tier. The Claude tab draws each tier as one row under the heading "Model tiers" (`light  → [haiku] [medium]`, needs core 0.14.0 and host 0.4.0; older cores list "Light tier: model" and "Light tier: effort" as radio lists). Tiers are provider-neutral: `light`, `standard`, `strong`, `max`. Defaults (model · effort): light = haiku · medium, standard = sonnet · medium, strong = opus · medium, max = opus · high; the effort choices are the five efforts (no "Default" entry), and choosing a tier's default stores nothing, so the tier keeps following its default. The "Model" and "Effort" settings apply when the router is off or the chat is not routed.

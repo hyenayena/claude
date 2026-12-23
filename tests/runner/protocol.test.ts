@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {createDecoder, encodeFrame, MAX_FRAME_BYTES, ProtocolError, type ClientFrame, type DroppedFrame, type RunnerFrame} from '../../src/runner/protocol.js';
+import {createDecoder, encodeFrame, MAX_FRAME_BYTES, MAX_PICTURE_FRAME_BYTES, ProtocolError, type ClientFrame, type DroppedFrame, type RunnerFrame} from '../../src/runner/protocol.js';
 import {parseTodos} from '../../src/deps/chat.js';
 
 const line = (o: unknown): string => `${JSON.stringify(o)}\n`;
@@ -58,7 +58,7 @@ test('direction matters: a runner frame is unknown to the runner', () => {
 });
 
 test('an oversize frame fails with or without a newline; the encoder refuses it too', () => {
-	assert.throws(() => createDecoder('toRunner').push(Buffer.alloc(MAX_FRAME_BYTES + 1, 0x61)), ProtocolError);
+	assert.throws(() => createDecoder('toRunner').push(Buffer.alloc(MAX_PICTURE_FRAME_BYTES + 1, 0x61)), ProtocolError);
 	const big = line({v: 1, type: 'send', text: 'x'.repeat(MAX_FRAME_BYTES)});
 	assert.throws(() => createDecoder('toRunner').push(big), ProtocolError);
 	assert.throws(() => encodeFrame({v: 1, type: 'send', text: 'x'.repeat(MAX_FRAME_BYTES)}), ProtocolError);
@@ -209,4 +209,16 @@ test('a send frame with shell context round-trips and the field is optional', ()
 	const frame: ClientFrame = {v: 1, type: 'send', text: 'hi', context: 'ctx\n<bash-input>ls</bash-input>'};
 	assert.deepEqual(createDecoder('toRunner').push(Buffer.from(encodeFrame(frame))), [frame]);
 	assert.deepEqual(createDecoder('toRunner').push(line({v: 1, type: 'send', text: 'hi', context: null})), [{v: 1, type: 'send', text: 'hi'}]);
+});
+
+test('a message with pictures may be larger than other frames, towards the runner only', () => {
+	const png = Buffer.concat([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64'), Buffer.alloc(1536 * 1024)]);
+	const image = {mediaType: 'image/png' as const, data: png.toString('base64')};
+	const frame: ClientFrame = {v: 1, type: 'send', text: 'see [Image #1]', images: [image]};
+	const wire = encodeFrame(frame);
+	assert.ok(wire.length > MAX_FRAME_BYTES);
+	assert.deepEqual(createDecoder('toRunner').push(wire), [frame]);
+	assert.throws(() => createDecoder('toClient').push(wire), ProtocolError);
+	assert.throws(() => createDecoder('toRunner').push(line({v: 1, type: 'steer', text: 'x', images: [{mediaType: 'image/png', data: 'nope'}]})), ProtocolError);
+	assert.throws(() => createDecoder('toRunner').push(line({v: 1, type: 'interrupt', images: [image]})), ProtocolError);
 });

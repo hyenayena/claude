@@ -122,9 +122,10 @@ test('a prompt sent with shell context is a prompt: history, titles and the prom
 	assert.deepEqual(await readHistory(file), [
 		{role: 'user', text: 'why did it fail?'},
 		{role: 'assistant', text: 'Because.'},
+		{role: 'user', text: 'a'},
 	]);
-	assert.deepEqual((await listSessions(configDir, '/app')).map(s => [s.title, s.prompts]), [['why did it fail?', 1]]);
-	assert.deepEqual(await listPrompts(file), [{uuid: 'u-why did it fail?', parentUuid: null, text: 'why did it fail?'}]);
+	assert.deepEqual((await listSessions(configDir, '/app')).map(s => [s.title, s.prompts]), [['why did it fail?', 2]]);
+	assert.deepEqual((await listPrompts(file)).map(p => p.text), ['why did it fail?'], 'the prompt with a picture has no uuid here');
 });
 
 test('readTranscriptDetail shows the shell context indented above the prompt, and tool results stay out', async () => {

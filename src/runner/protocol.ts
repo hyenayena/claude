@@ -1,13 +1,15 @@
 import type {AgentPolicy, CommandConfirmRequest, CommandInfo, CommandInfoSub, CommandRunResult, CommandRunStatus} from '../../../../src/api.js';
 import type {ChatTuning, LivePatch} from '../chat-prefs.js';
 import type {SlashCommandInfo, TaskInfo} from '../chat/chat-session.js';
-import type {ChatMode, ChatEvent, ChatState, ContextInfo, PermissionDecision, PermissionRequest, PlanItem, RateLimitInfo, RouteInfo} from '../deps/chat.js';
-import {ContractError, readChatEvent, readContextInfo, readPermissionDecision, readPermissionRequest, readPlanItems, readProviderCommand, readRateLimit, readRouteInfo, readTaskInfo, SHELL_LIMITS, TIME_CONTEXT_MAX, TIERS, type Tier} from '../deps/chat.js';
+import type {ChatImage, ChatMode, ChatEvent, ChatState, ContextInfo, PermissionDecision, PermissionRequest, PlanItem, RateLimitInfo, RouteInfo} from '../deps/chat.js';
+import {ContractError, readChatEvent, readContextInfo, readImages, readPermissionDecision, readPermissionRequest, readPlanItems, readProviderCommand, readRateLimit, readRouteInfo, readTaskInfo, SHELL_LIMITS, TIME_CONTEXT_MAX, TIERS, type Tier} from '../deps/chat.js';
 import {ACCOUNT_NAME_RE} from '../accounts.js';
 import {MAX_ENTRIES, type WireBundle, type WireEntry} from '../vault.js';
 
 export const PROTOCOL_VERSION = 1;
 export const MAX_FRAME_BYTES = 1024 * 1024;
+// Only a message with pictures (chat's IMAGE_LIMITS) may be larger, and only towards the runner.
+export const MAX_PICTURE_FRAME_BYTES = 4 * 1024 * 1024;
 
 export class ProtocolError extends Error {
 	override name = 'ProtocolError';
@@ -51,6 +53,8 @@ export type Snapshot = {
 	costUsd?: number;
 	queued: string[];
 	startedAt: number;
+	// This runner reads pictures; one from before claude 0.47.13 does not say so.
+	images?: true;
 };
 
 export type SessionStatus = {
@@ -71,8 +75,8 @@ export type ClientFrame = Base &
 	(
 		| {type: 'hello'; role: 'attach' | 'control'}
 		| {type: 'open'; open: OpenSpec; tuning: ChatTuning; mode?: ChatMode; keep: boolean}
-		| {type: 'send'; text: string; command?: boolean; context?: string; time?: string}
-		| {type: 'steer'; text: string}
+		| {type: 'send'; text: string; command?: boolean; context?: string; time?: string; images?: ChatImage[]}
+		| {type: 'steer'; text: string; images?: ChatImage[]}
 		| {type: 'interrupt'}
 		| {type: 'setMode'; mode: ChatMode}
 		| {type: 'answer'; id: string; decision: PermissionDecision}
@@ -286,6 +290,7 @@ const readSnapshot = (o: Rec): Snapshot => ({
 	...(has(o, 'costUsd') && {costUsd: num(o.costUsd, 'costUsd')}),
 	queued: strList(o.queued, 'queued', 16),
 	startedAt: num(o.startedAt, 'startedAt'),
+	...(o.images === true && {images: true as const}),
 });
 
 const readStatus = (v: unknown): SessionStatus => {
@@ -359,6 +364,15 @@ const readBundle = (v: unknown): WireBundle => {
 
 type Reader = (o: Rec) => Rec | null;
 
+const pictures = (v: unknown): {images?: ChatImage[]} => {
+	try {
+		const images = readImages(v);
+		return images ? {images} : {};
+	} catch {
+		throw new ProtocolError('images');
+	}
+};
+
 const CLIENT: Record<string, Reader> = {
 	hello: o => ({role: oneOf(o.role, ['attach', 'control'] as const, 'role')}),
 	open: o => ({
@@ -367,8 +381,8 @@ const CLIENT: Record<string, Reader> = {
 		...(has(o, 'mode') && {mode: oneOf(o.mode, MODES, 'mode')}),
 		keep: bool(o.keep, 'keep'),
 	}),
-	send: o => ({text: str(o.text, 'text'), ...(o.command === true && {command: true}), ...(has(o, 'context') && {context: str(o.context, 'context', SHELL_LIMITS.contextChars)}), ...(has(o, 'time') && {time: str(o.time, 'time', TIME_CONTEXT_MAX)})}),
-	steer: o => ({text: str(o.text, 'text')}),
+	send: o => ({text: str(o.text, 'text'), ...(o.command === true && {command: true}), ...(has(o, 'context') && {context: str(o.context, 'context', SHELL_LIMITS.contextChars)}), ...(has(o, 'time') && {time: str(o.time, 'time', TIME_CONTEXT_MAX)}), ...pictures(o.images)}),
+	steer: o => ({text: str(o.text, 'text'), ...pictures(o.images)}),
 	interrupt: () => ({}),
 	setMode: o => ({mode: oneOf(o.mode, MODES, 'mode')}),
 	answer: o => ({id: ident(o.id, 'id'), decision: readPermissionDecision(o.decision)}),
@@ -442,9 +456,11 @@ export const validateFrame = (raw: unknown, direction: FrameDirection): Frame | 
 	return body === null ? null : ({v: 1, type: o.type, ...body} as Frame);
 };
 
+const hasPictures = (f: Frame): boolean => (f.type === 'send' || f.type === 'steer') && f.images !== undefined;
+
 export const encodeFrame = (frame: Frame): string => {
 	const line = `${JSON.stringify(frame)}\n`;
-	if (Buffer.byteLength(line) > MAX_FRAME_BYTES) throw new ProtocolError('Frame is too large');
+	if (Buffer.byteLength(line) > (hasPictures(frame) ? MAX_PICTURE_FRAME_BYTES : MAX_FRAME_BYTES)) throw new ProtocolError('Frame is too large');
 	return line;
 };
 
@@ -453,6 +469,7 @@ export type FrameDecoder = {
 };
 
 export const createDecoder = (direction: FrameDirection, onDrop?: (info: DroppedFrame) => void): FrameDecoder => {
+	const max = direction === 'toRunner' ? MAX_PICTURE_FRAME_BYTES : MAX_FRAME_BYTES;
 	let pending: Buffer = Buffer.alloc(0);
 	let failed: ProtocolError | undefined;
 	return {
@@ -465,12 +482,12 @@ export const createDecoder = (direction: FrameDirection, onDrop?: (info: Dropped
 				for (;;) {
 					const nl = pending.indexOf(0x0a, start);
 					if (nl === -1) break;
-					if (nl - start > MAX_FRAME_BYTES) throw new ProtocolError('Frame is too large');
+					if (nl - start > max) throw new ProtocolError('Frame is too large');
 					if (nl > start) frames.push(...decodeLine(pending.subarray(start, nl), direction, onDrop));
 					start = nl + 1;
 				}
 				pending = pending.subarray(start);
-				if (pending.length > MAX_FRAME_BYTES) throw new ProtocolError('Frame is too large');
+				if (pending.length > max) throw new ProtocolError('Frame is too large');
 				if (pending.length > 0) pending = Buffer.from(pending);
 				return frames;
 			} catch (err) {
@@ -490,6 +507,7 @@ const decodeLine = (line: Buffer, direction: FrameDirection, onDrop?: (info: Dro
 	}
 	try {
 		const frame = validateFrame(parsed, direction);
+		if (line.length > MAX_FRAME_BYTES && !(frame && hasPictures(frame))) throw new ProtocolError('Frame is too large');
 		return frame ? [frame] : [];
 	} catch (err) {
 		if (!(err instanceof DroppableFrameError)) throw err;

@@ -54,15 +54,17 @@ function* entries(text: string): Generator<Entry> {
 	}
 }
 
-// A message sent with shell context is stored as text blocks: the context block, then the prompt.
+// A message sent with shell context or pictures is stored as blocks: the context, the pictures (left out here; the
+// prompt has their marks), then the prompt.
 const textBlocks = (content: unknown): string[] | undefined => {
 	if (!Array.isArray(content) || content.length === 0) return undefined;
 	const texts: string[] = [];
 	for (const b of content as Array<Record<string, unknown> | null>) {
+		if (b?.['type'] === 'image') continue;
 		if (b?.['type'] !== 'text' || typeof b['text'] !== 'string') return undefined;
 		texts.push(b['text']);
 	}
-	return texts;
+	return texts.length > 0 ? texts : undefined;
 };
 
 const promptOf = (e: Entry): string | undefined => {
