@@ -22,7 +22,7 @@ fi
 if command -v rg >/dev/null 2>&1; then export USE_BUILTIN_RIPGREP=0; fi
 
 # Claude's own files live in .yena/claude, never in the project itself:
-#   .yena/claude/md/      — instructions: CLAUDE.md (loaded as if it were ./CLAUDE.md), SOUL.md
+#   .yena/claude/md/      — instructions: YENA.md (shared with yena's other models; Claude knows it as CLAUDE.md), SOUL.md
 #   .yena/claude/config/  — config dir: settings, agents, commands, skills, login, history
 MD_DIR="$DATA_DIR/md"
 CLAUDE_DIR="$DATA_DIR/config"
@@ -76,8 +76,13 @@ for f in CLAUDE.md SOUL.md; do
 	fi
 done
 
+# The instructions of an older yena get their name; with both files there, YENA.md counts and neither is touched
+if [ -f "$HUB_DIR/CLAUDE.md" ] && [ ! -e "$HUB_DIR/YENA.md" ] && [ ! -L "$HUB_DIR/YENA.md" ]; then
+	mv "$HUB_DIR/CLAUDE.md" "$HUB_DIR/YENA.md" || true
+fi
+
 export CLAUDE_CONFIG_DIR="$CLAUDE_DIR"
-# Load CLAUDE.md from --add-dir folders, i.e. the hub's CLAUDE.md (.yena/md/CLAUDE.md)
+# Load CLAUDE.md from --add-dir folders the user adds; the hub's own instructions come through the prompt below
 export CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1
 # Updates are handled above, not by Claude Code itself
 export DISABLE_AUTOUPDATER=1
@@ -85,9 +90,20 @@ export DISABLE_AUTOUPDATER=1
 # Keep Claude from writing its files into the project (e.g. via /init or memory edits)
 GUARD='{"permissions":{"deny":["Edit(./CLAUDE.md)","Edit(./CLAUDE.local.md)","Edit(./.claude/**)"]}}'
 HINT="This project's Claude files live outside the project, in $DATA_DIR: \
-instructions (CLAUDE.md, SOUL.md), agents and skills in the md hub $HUB_DIR (use $HUB_DIR/CLAUDE.md wherever you would use ./CLAUDE.md, e.g. for /init or remembering things; edit hub files at this path) \
+instructions (CLAUDE.md, SOUL.md), agents and skills in the md hub $HUB_DIR (use the hub's CLAUDE.md wherever you would use ./CLAUDE.md, e.g. for /init or remembering things; edit hub files at this path) \
 and Claude config (settings, agents, commands, skills) in $CLAUDE_DIR (instead of ./.claude). \
-The hub's CLAUDE.md is loaded into every session from there; never create CLAUDE.md, CLAUDE.local.md or .claude/ inside $PROJECT_DIR."
+The hub's CLAUDE.md is loaded into every session. That is your name for it: yena shares the file with its other models, and on disk it is $HUB_DIR/YENA.md, so give Edit, Write and Bash that path, and never create a CLAUDE.md in the hub; never create CLAUDE.md, CLAUDE.local.md or .claude/ inside $PROJECT_DIR."
+
+INSTRUCTIONS=$(node "$MODULE_DIR/bin/instructions.mjs" prompt "$HUB_DIR" || true)
+[ -z "$INSTRUCTIONS" ] || HINT="$HINT
+
+$INSTRUCTIONS"
+# Subagents do not see the system prompt: a hook gives them the instructions, in parts (Claude Code cuts a long one)
+PARTS=
+for n in 0 1 2 3 4 5 6 7; do
+	PARTS="$PARTS${PARTS:+,}{\"type\":\"command\",\"command\":\"node '$MODULE_DIR/bin/instructions.mjs' part $n '$HUB_DIR'\"}"
+done
+SETTINGS="${GUARD%?},\"claudeMdExcludes\":[\"$HUB_DIR/CLAUDE.md\"],\"hooks\":{\"SubagentStart\":[{\"hooks\":[$PARTS]}]}}"
 
 cd "$PROJECT_DIR"
-exec "$BIN" --add-dir "$HUB_DIR" --settings "$GUARD" --append-system-prompt "$HINT" "$@"
+exec "$BIN" --add-dir "$HUB_DIR" --settings "$SETTINGS" --append-system-prompt "$HINT" "$@"

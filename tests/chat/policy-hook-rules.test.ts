@@ -89,7 +89,7 @@ describe('Edit and Write', () => {
 	});
 
 	it('the hub instructions pass without a prompt', async () => {
-		assert.equal(await run('Edit', {file_path: path.join(fx.hub, 'CLAUDE.md'), old_string: 'a', new_string: 'b'}), 'pass');
+		assert.equal(await run('Edit', {file_path: path.join(fx.hub, 'YENA.md'), old_string: 'a', new_string: 'b'}), 'pass');
 		assert.equal(await run('Write', {file_path: path.join(fx.hub, 'SOUL.md'), content: 'x'}), 'pass');
 	});
 });

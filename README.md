@@ -44,7 +44,7 @@ The architecture notes are in the md hub, `/data/md/architecture/claude/`.
 | Command | What it does | Assistant |
 |---|---|---|
 | `claude ping` | Prints `pong`: the module is loaded | confirm |
-| `claude memory [file]` | Opens `CLAUDE.md`, or another file in `md/`, in `$VISUAL`/`$EDITOR`/`vi` | deny |
+| `claude memory [file]` | Opens `YENA.md`, the instructions of every model (`CLAUDE.md` opens it too), or another file in `md/`, in `$VISUAL`/`$EDITOR`/`vi` | deny |
 | `claude code [args…]` | Runs Claude Code itself in your terminal | deny |
 | `claude tier [auto\|light\|standard\|strong\|max]` | Shows or pins the open chat's model tier, see [docs/router.md](docs/router.md) | confirm, always asks |
 | `claude usage [--days <n>]` | Token use of the chats, default 7 days, 1 to 365 | safe |
@@ -112,6 +112,17 @@ The assistant is **yena**; **Claude Code** is the engine it runs on.
 - an old real `md/` moves into the hub while the hub is blank;
 - a real `config/<folder>` moves into the hub while the hub's folder is empty;
 - otherwise they are left alone. Settings and hooks stay in `config/`, since they can run code and change permissions.
+
+### Instructions
+
+The hub's `YENA.md` is `CLAUDE.md` for Claude: an alias, no file, link or copy has that name (`src/instructions.ts`, `src/chat/instruction-hooks.ts`).
+
+- **The text** goes into the system prompt under the name `CLAUDE.md`. `@file` imports are not followed.
+- **Subagents** get it from a `SubagentStart` hook, in parts of 9,000 characters because Claude Code cuts a longer one. `Explore`, `Plan` and agents with `omitClaudeMd` do not.
+- **Read and Grep** of `<hub>/CLAUDE.md` open `YENA.md`.
+- **Edit and Write** of it fail, because Claude Code checks them before any hook; a `PostToolBatch` hook then names the real path to repeat the call with. Bash is told the same.
+- **A leftover `<hub>/CLAUDE.md`** is kept out with `claudeMdExcludes`.
+- **`bin/claude`** does the same through `bin/instructions.mjs`; there only the prompt names the real path.
 
 ## For other modules
 

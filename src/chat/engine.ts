@@ -495,7 +495,7 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 			...(firstSpawn() && {...(fork && {forkSession: true}), ...(resumeAt && {resumeSessionAt: resumeAt})}),
 			permissionMode: sdkPermissionMode(prompter.mode),
 			hooks: joinHooks(policyHooks(scope, paths.configDir, {
-
+				...(profile?.loadInstructions !== false && {instructAgents: agentDirs}),
 				bashTracker: leftovers,
 				...(box && {beforeBash: () => sandbox.refresh(), procHidden: true, sandboxed: true}),
 				...(problem !== undefined && {noSandbox: problem}),

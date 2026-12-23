@@ -259,7 +259,7 @@ test('auth.json is denied in the scope, the settings, the sandbox and the Bash h
 test('the hub instructions are edited without a prompt, like the rest of the hub', async () => {
 	const md = (f: string) => path.join(paths.mdDir, f);
 	writeFileSync(md('SOUL.md'), 's');
-	assert.equal(await decision('Edit', {file_path: md('CLAUDE.md'), old_string: 'a', new_string: 'b'}), 'pass');
+	assert.equal(await decision('Edit', {file_path: md('YENA.md'), old_string: 'a', new_string: 'b'}), 'pass');
 	assert.equal(await decision('Write', {file_path: md('SOUL.md'), content: 'x'}), 'pass');
 	assert.equal(await decision('Write', {file_path: md('notes.md'), content: 'x'}), 'pass');
 });

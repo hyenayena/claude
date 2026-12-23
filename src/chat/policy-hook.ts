@@ -1,9 +1,11 @@
-import type {HookCallback, HookCallbackMatcher, HookEvent, HookJSONOutput} from '@anthropic-ai/claude-agent-sdk';
+import type {HookCallback, HookCallbackMatcher, HookEvent, HookJSONOutput, SyncHookJSONOutput} from '@anthropic-ai/claude-agent-sdk';
 import path from 'node:path';
 import {classifyEditTarget, createCanUseTool, globBase, inSharedTmp, PLANS_DIR, resolveReal, rulesFor, type Scope} from '../policy.js';
 import {entriesInside, INDEX_MAX_AGE_MS, onlyReads, rulesLists} from '../deps/rules.js';
 import {agentDenial} from './agent-policy.js';
 import {addsPrivilegedFrontmatter, isDefinitionPath} from './definition-guard.js';
+import {ALIAS_TEXT, aliasTarget} from '../instructions.js';
+import {editHint, subagentInstructions} from './instruction-hooks.js';
 import type {ProfileGuard} from './profile-guard.js';
 import {analyzeBash, bashRulesVerdict} from './bash-paths.js';
 import {unboundedSearch} from './bash-bounds.js';
@@ -97,9 +99,32 @@ export type PolicyHookOptions = {
 	bashTracker?: {begin(id: string): void; end(id: string, cwd?: string): Promise<void>};
 	agentRoute?: (input: Record<string, unknown>) => Promise<Record<string, unknown> | undefined>;
 	profile?: ProfileGuard;
+	/** Agent folders, when the chat's subagents get the hub's instructions. */
+	instructAgents?: readonly string[];
 };
 
+// Claude's name for the hub's instructions becomes their path before any check, so every rule sees the real file.
 export function createPolicyHook(scope: Scope, configDir?: string, hookOpts: PolicyHookOptions = {}): HookCallback {
+	const check = createCheck(scope, configDir, hookOpts);
+	const cwd = scope.roots[0] ?? '/';
+	return async (input, id, opts) => {
+		if (input.hook_event_name !== 'PreToolUse') return allow;
+		const tool = input.tool_name;
+		const key = tool === 'Read' || tool === 'Edit' || tool === 'Write' ? 'file_path' : tool === 'Grep' ? 'path' : undefined;
+		if (key === undefined) return check(input, id, opts);
+		const args = (input.tool_input ?? {}) as Record<string, unknown>;
+		const target = aliasTarget(scope.alias, cwd, args[key]);
+		if (target === undefined) return check(input, id, opts);
+		if (tool === 'Edit' || tool === 'Write') return denyWith(ALIAS_TEXT.edit(target));
+		const updatedInput = {...args, [key]: target};
+		const out = (await check({...input, tool_input: updatedInput}, id, opts)) as SyncHookJSONOutput;
+		const own = out.hookSpecificOutput;
+		if (own?.hookEventName === 'PreToolUse' && own.permissionDecision === 'deny') return out;
+		return {hookSpecificOutput: {...(own?.hookEventName === 'PreToolUse' ? own : {hookEventName: 'PreToolUse' as const}), updatedInput}};
+	};
+}
+
+function createCheck(scope: Scope, configDir?: string, hookOpts: PolicyHookOptions = {}): HookCallback {
 	const config = configDir ? path.resolve(configDir) : undefined;
 	const plans = config ? path.join(config, PLANS_DIR) : undefined;
 	const inside = (p: string, dir: string) => p === dir || p.startsWith(dir + path.sep);
@@ -171,6 +196,10 @@ export function createPolicyHook(scope: Scope, configDir?: string, hookOpts: Pol
 				// The sandbox denies reading these paths itself, so in it the checks look at the paths the command names, not at
 				// text it only carries (a heredoc for a task file, a test that mentions a file name); unparsed commands keep the text.
 				const named = hookOpts.sandboxed === true && !analysis.unparsed ? analysis.uses.map(u => u.path).join('\n') : command;
+				for (const use of analysis.uses) {
+					const target = aliasTarget(scope.alias, '/', use.path);
+					if (target !== undefined) return denyWith(ALIAS_TEXT.bash(target));
+				}
 				if (AUTH_FILE.test(named)) return denyWith(POLICY_DENY.authFiles);
 				if (scope.shellDenied?.some(s => named.includes(s))) return denyWith(POLICY_DENY.accountSecrets);
 				if (touchesHostState(named, scope, hookOpts.sandboxed === true)) return denyWith(POLICY_DENY.hostState);
@@ -224,6 +253,10 @@ export function policyHooks(
 	const hooks: Partial<Record<HookEvent, HookCallbackMatcher[]>> = {
 		PreToolUse: [{hooks: [createPolicyHook(scope, configDir, hookOpts)]}],
 	};
+	if (hookOpts.instructAgents && scope.alias) {
+		hooks.PostToolBatch = [{hooks: [editHint(scope.alias, scope.roots[0] ?? '/')]}];
+		hooks.SubagentStart = [{hooks: subagentInstructions(scope.alias.hub, hookOpts.instructAgents)}];
+	}
 	const tracker = hookOpts.bashTracker;
 	if (!tracker) return hooks;
 	const after: HookCallback = async input => {

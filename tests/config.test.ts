@@ -518,7 +518,7 @@ describe('ensureMdLinks', () => {
 		mkdirSync(path.join(paths.hubDir, 'agents'), {recursive: true});
 		ensureMdLinks(paths);
 		assert.ok(lstatSync(paths.mdDir).isSymbolicLink());
-		assert.equal(readFileSync(path.join(paths.hubDir, 'CLAUDE.md'), 'utf8'), 'mine');
+		assert.equal(readFileSync(path.join(paths.hubDir, 'YENA.md'), 'utf8'), 'mine');
 		assert.ok(lstatSync(path.join(paths.hubDir, 'skills', 's')).isDirectory());
 		assert.ok(lstatSync(path.join(paths.hubDir, 'agents')).isDirectory());
 	});
@@ -532,7 +532,7 @@ describe('ensureMdLinks', () => {
 		ensureMdLinks(paths);
 		assert.ok(!lstatSync(paths.mdDir).isSymbolicLink());
 		assert.equal(readFileSync(path.join(paths.mdDir, 'CLAUDE.md'), 'utf8'), 'old');
-		assert.equal(readFileSync(path.join(paths.hubDir, 'CLAUDE.md'), 'utf8'), 'hub');
+		assert.equal(readFileSync(path.join(paths.hubDir, 'YENA.md'), 'utf8'), 'hub');
 		assert.equal(readlinkSync(path.join(paths.configDir, 'agents')), path.join('..', 'md', 'agents'));
 	});
 

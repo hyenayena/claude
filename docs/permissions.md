@@ -75,7 +75,8 @@ A `PreToolUse` hook (`src/chat/policy-hook.ts`, passed as the SDK `hooks` option
 |---|---|---|
 | The project (the yena root) | yes | By mode |
 | On a read-only image | yes | No (`deny-image`); use `/workplace/yena` and `project isolate yena` |
-| The md hub, `CLAUDE.md` and `SOUL.md` included | yes | Yes, never asks, in any mode |
+| The md hub, `YENA.md` and `SOUL.md` included | yes | Yes, never asks, in any mode |
+| `CLAUDE.md` in the hub, an alias of `YENA.md` | Opens `YENA.md` | Refused, names `YENA.md` ([Instructions](../README.md#instructions)) |
 | The chat's own scratch folder | yes | Yes, never asks |
 | `/workplace`, `/stage`, the hub's `projects/` | yes | Only inside an isolated project, see [Projects](#projects) |
 | `<YENA_DATA>/claude` | `config/` and `md/`, without logins and transcripts | No (`deny-locked`), except `config/plans/` |
@@ -193,7 +194,7 @@ A one-shot question in a read-only mode.
 - **Limits:** at most 20 turns and 5 minutes.
 - **`bypassPermissions`** is never used.
 - **Paths:** `canUseTool` resolves every path with realpath; it must be inside the project (`/app`), the md dir or the project roots above. Symlinks leaving them are refused.
-- **Deny rules:** the credential and state files under `<dataDir>` (including `auth.json`), edits (not reads) of `config/`, `.yena`, `/proc`, `~/.ssh`, `.env*`, `*.pem`, `id_rsa*`, and edits of `CLAUDE.md`, `CLAUDE.local.md` and `.claude/` in the project. `md/` and `config/` stay readable. Instructions come only from the hub, loaded through `additionalDirectories`.
+- **Deny rules:** the credential and state files under `<dataDir>` (including `auth.json`), edits (not reads) of `config/`, `.yena`, `/proc`, `~/.ssh`, `.env*`, `*.pem`, `id_rsa*`, and edits of `CLAUDE.md`, `CLAUDE.local.md` and `.claude/` in the project. `md/` and `config/` stay readable. Instructions come only from the hub's `YENA.md`, in the system prompt.
 
 ## Logins and transcripts
 

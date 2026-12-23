@@ -260,6 +260,7 @@ describe('ask policy snapshot', () => {
 			'Agent', 'Task', 'Skill', 'SlashCommand', 'TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskGet', 'TaskList', 'ExitPlanMode', 'mcp__*',
 		]);
 		assert.deepEqual(buildAskSettings(paths), {
+			claudeMdExcludes: [path.join(paths.mdDir, 'CLAUDE.md')],
 			permissions: {
 				deny: [
 					'Edit(./CLAUDE.md)',

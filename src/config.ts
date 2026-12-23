@@ -22,6 +22,7 @@ import type {SandboxSettings} from './chat/sandbox.js';
 import {cliTmpOf} from './chat/shell-tmp.js';
 import {moduleSkillNames, moduleSkillsDir} from './module-skills.js';
 import {ensureHub, HUB_DIRS, hubDirFor} from './deps/md.js';
+import {adoptHubInstructions, instructionsSection} from './instructions.js';
 import {loadAccountSecretPaths, type AccountSecretPaths} from './deps/account.js';
 import {loadProjectAccess, type ProjectAccessReader} from './deps/project.js';
 import {rulesInstalled, sharedDenied} from './deps/rules.js';
@@ -143,6 +144,7 @@ export function ensureMdLinks(paths: Pick<ClaudePaths, 'hubDir' | 'mdDir' | 'con
 			renameSync(paths.mdDir, paths.hubDir);
 		}
 		ensureHub(paths.hubDir);
+		adoptHubInstructions(paths.hubDir);
 		if (!lexists(paths.mdDir)) {
 			mkdirSync(path.dirname(paths.mdDir), {recursive: true});
 			symlinkSync(path.relative(path.dirname(paths.mdDir), paths.hubDir), paths.mdDir, 'dir');
@@ -251,9 +253,9 @@ export function buildEnv(
 export function buildHint(paths: ClaudePaths): string {
 	return (
 		`This project's Claude files live outside the project, in ${paths.dataDir}: ` +
-		`instructions (CLAUDE.md, SOUL.md), agents and skills in the md hub ${paths.hubDir} (use ${paths.hubDir}/CLAUDE.md wherever you would use ./CLAUDE.md, e.g. for /init or remembering things; edit hub files at this path) ` +
+		`instructions (CLAUDE.md, SOUL.md), agents and skills in the md hub ${paths.hubDir} (use the hub's CLAUDE.md wherever you would use ./CLAUDE.md, e.g. for /init or remembering things; edit hub files at this path) ` +
 		`and Claude config (settings, agents, commands, skills) in ${paths.configDir} (instead of ./.claude). ` +
-		`The hub's CLAUDE.md is loaded into every session from there; never create CLAUDE.md, CLAUDE.local.md or .claude/ inside ${paths.projectDir}.`
+		`The hub's CLAUDE.md is loaded into every session. That is your name for it: yena shares the file with its other models, and on disk it is ${paths.hubDir}/YENA.md, so give Edit, Write and Bash that path, and never create a CLAUDE.md in the hub; never create CLAUDE.md, CLAUDE.local.md or .claude/ inside ${paths.projectDir}.`
 	);
 }
 
@@ -275,7 +277,7 @@ export function buildOptions(p: {
 		additionalDirectories: additionalDirsOf(paths),
 		settingSources: ['user', 'project', 'local'],
 		abortController: p.abortController,
-		systemPrompt: {type: 'preset', preset: 'claude_code', append: buildHint(paths)},
+		systemPrompt: {type: 'preset', preset: 'claude_code', append: buildHint(paths) + instructionsSection(paths)},
 		settings: buildAskSettings(paths, p.rulesDenyRead ?? []),
 		tools: [...ALLOWED_TOOLS],
 		disallowedTools: [...DISALLOWED_TOOLS],
@@ -489,7 +491,7 @@ export function soulSection(paths: Pick<ClaudePaths, 'mdDir'>): string {
 	return text ? `\n\nPersona and tone (SOUL.md from the md hub, already loaded; do not read it again):\n${text}` : '';
 }
 
-// The hub's CLAUDE.md comes through the additional directories, not the setting sources, and Claude Code adds its own
+// Claude Code reads the instructions of the additional directories whatever the setting sources are, and adds its own
 // memory: a module chat without instructions must close all three, or its agents are told how to write code.
 function withoutInstructions(options: Options): Options {
 	const {CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: _hub, ...env} = options.env ?? {};
@@ -525,7 +527,9 @@ export function buildChatOptions(p: {
 			systemPrompt: {
 				type: 'preset',
 				preset: 'claude_code',
-				append: profile ? profile.appendSystemPrompt : buildChatHint(p.paths, scratch) + (phantomHint === undefined ? '' : ` ${phantomHint}`) + soulSection(p.paths),
+				append: profile
+					? profile.appendSystemPrompt + (profile.loadInstructions === false ? '' : instructionsSection(p.paths))
+					: buildChatHint(p.paths, scratch) + (phantomHint === undefined ? '' : ` ${phantomHint}`) + instructionsSection(p.paths) + soulSection(p.paths),
 			},
 			settings: {
 				...buildChatSettings(p.paths, rulesDenyRead ?? []),

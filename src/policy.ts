@@ -5,6 +5,7 @@ import type {CanUseTool} from '@anthropic-ai/claude-agent-sdk';
 import type {ModuleDirs} from '../../../src/api.js';
 import type {AccountSecretPaths} from './deps/account.js';
 import type {ProjectAccess, ProjectAccessReader} from './deps/project.js';
+import {ALIAS, type Alias} from './instructions.js';
 import {rulesIndex, rulesInstalled, rulesVerdict, type RulesIndexReader, type RulesVerdict} from './deps/rules.js';
 
 export const ALLOWED_TOOLS = ['Read', 'Glob', 'Grep'];
@@ -76,6 +77,8 @@ export const PLANS_DIR = 'plans';
 
 export type Scope = {
 	roots: string[];
+	// The hub's instructions under Claude's name for them.
+	alias?: Alias;
 	readRoots?: string[];
 	denied: string[];
 	image?: string;
@@ -167,6 +170,7 @@ export function buildScope(paths: PolicyPaths, home = homedir()): Scope {
 	return {
 		roots: [paths.projectDir, hub, paths.configDir],
 		free: [hub],
+		alias: {hub, dirs: [hub, paths.mdDir]},
 		transcriptDirs: [path.join(paths.configDir, CONFIG_TRANSCRIPTS)],
 		locked: paths.dataDir ? [paths.dataDir] : [],
 		lockedExcept: [path.join(paths.configDir, PLANS_DIR)],
@@ -215,9 +219,12 @@ export function rulesReadDeny(denyRead: string[]): string[] {
 
 export function buildAskSettings(paths: PolicyPaths, denyRead: string[] = []): {
 	permissions: {deny: string[]};
+	claudeMdExcludes: string[];
 	disableAllHooks: true;
 } {
 	return {
+		// yena loads the hub's instructions itself; a second file under the old name must not come in beside them.
+		claudeMdExcludes: [path.join(paths.hubDir ?? paths.mdDir, ALIAS)],
 		permissions: {
 			deny: [
 				...GUARD_DENY,
@@ -269,6 +276,7 @@ const CHAT_NARROWED: Record<string, string> = {'Read(**/.env*)': 'Read(**/.env)'
 
 export function buildChatSettings(paths: PolicyPaths, denyRead: string[] = []): {
 	permissions: {allow: string[]; ask: string[]; deny: string[]};
+	claudeMdExcludes: string[];
 	disableAllHooks: true;
 } {
 	const editDeny = [
@@ -289,11 +297,13 @@ export function buildChatSettings(paths: PolicyPaths, denyRead: string[] = []): 
 		...accountSecretRules(paths, 'Edit'),
 		...(paths.projects?.dataDir ? [`Edit(${absRule(paths.projects.dataDir)}/**)`] : []),
 	];
+	const ask = buildAskSettings(paths, denyRead);
 	return {
+		claudeMdExcludes: ask.claudeMdExcludes,
 		permissions: {
 			allow: freeEditAllow(paths),
 			ask: [],
-			deny: [...buildAskSettings(paths, denyRead).permissions.deny.map(r => CHAT_NARROWED[r] ?? r), ...editDeny],
+			deny: [...ask.permissions.deny.map(r => CHAT_NARROWED[r] ?? r), ...editDeny],
 		},
 		disableAllHooks: true,
 	};

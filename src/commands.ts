@@ -29,6 +29,8 @@ import {
 	vaultOf,
 } from './credentials.js';
 import {editFile, readHidden, readLine, runInteractive, runInteractiveStatus, waitForEnter} from './terminal.js';
+import {INSTRUCTIONS} from './deps/md.js';
+import {adoptHubInstructions, memoryFile} from './instructions.js';
 import {loadRetiredCredentials} from './deps/account.js';
 import {noopLog} from './log.js';
 import type {ChatRunDeps} from './chat/open.js';
@@ -461,9 +463,10 @@ export const createClaude = (deps: ClaudeDeps): {commands: Command[]; provider: 
 		if (args.length > 1) throw new Error('Usage: claude memory [file]');
 		if (!ctx.suspend && !ctx.dialog) throw new Error('"claude memory" needs an interface that can hand over the terminal');
 		const paths = resolvePaths(dataDir, deps.moduleDir);
-		const name = args[0] ?? 'CLAUDE.md';
-		if (!/^[\w.-]+\.md$/.test(name)) throw new Error('Give a file name in the md directory, such as CLAUDE.md or SOUL.md');
-		const file = join(paths.mdDir, name);
+		const name = args[0] ?? INSTRUCTIONS;
+		if (!/^[\w.-]+\.md$/.test(name)) throw new Error('Give a file name in the md directory, such as YENA.md or SOUL.md');
+		adoptHubInstructions(paths.mdDir);
+		const file = memoryFile(paths.mdDir, name);
 		let ok: boolean;
 		if (ctx.suspend) ok = await ctx.suspend(() => editFile(file, process.env));
 		else {
@@ -600,7 +603,7 @@ export const createClaude = (deps: ClaudeDeps): {commands: Command[]; provider: 
 			usage: 'claude memory [file]',
 			description: 'Edit an md instruction file in your editor',
 			agent: 'deny',
-			args: [{name: 'file', description: 'File in the md directory (default: CLAUDE.md)'}],
+			args: [{name: 'file', description: 'File in the md directory (default: YENA.md, the instructions of every model)'}],
 		},
 		{
 			name: 'code',
