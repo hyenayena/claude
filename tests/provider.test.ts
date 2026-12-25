@@ -142,6 +142,7 @@ test('open with no stored key refuses a non-interactive origin on every path and
 	for (const origin of NON_INTERACTIVE) {
 		for (const path of paths) await assert.rejects(s.open({origin, ...path}), {message: API_KEY_ONLY}, `${String(origin)} ${JSON.stringify(path)}`);
 	}
+	for (const origin of ['report', 'event'] as const) await assert.rejects(s.open({origin}), {message: API_KEY_ONLY}, 'a follow-up never opens a chat');
 	const chat = await s.open({origin: 'user'});
 	assert.ok(chat, 'no chat was left claimed by the refused opens');
 	await closeAll(chat);
@@ -167,6 +168,8 @@ test('admitSend refuses a non-key-only chat for a non-interactive origin', async
 	assert.ok(chat);
 	for (const origin of INTERACTIVE) chat.admitSend(origin);
 	for (const origin of NON_INTERACTIVE) assert.throws(() => chat.admitSend(origin), {message: API_KEY_ONLY}, String(origin));
+	// The outcome of work the user started from this chat; the chat module bounds what it starts.
+	for (const origin of ['report', 'event'] as const) chat.admitSend(origin);
 	await closeAll(chat);
 });
 

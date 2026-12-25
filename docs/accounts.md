@@ -83,6 +83,8 @@ The scheduler, another module or an unknown origin:
 - never joins a background runner that may run on a login; a busy one is refused;
 - cannot send into a chat that was not opened key-only (`admitSend`; `openKeyOnly` is set only by a key-only open and reset when it ends).
 
+A subchat's report and a monitor's event are not unattended runs: they answer work the user started from the same chat. `admitSend` lets them into a chat on a login, within the bounds in chat's `docs/subchats.md`.
+
 ## How credentials reach Claude Code
 
 | Account | What the child process gets |

@@ -1,5 +1,5 @@
 import type {CommandContext, Logger} from '../../../../src/api.js';
-import type {ChatMode, ChatProfile, OpenEnv, Tier} from '../deps/chat.js';
+import type {ChatMode, ChatProfile, OpenEnv, Tier, Workspace} from '../deps/chat.js';
 import {sessionSubscription} from '../session-accounts.js';
 import {resolvePaths, type ClaudePaths} from '../config.js';
 import {accountsCtx, liveSecrets, makeRedactor, registerLogRedaction, requireCredential, vaultOf, type CredentialOpts} from '../credentials.js';
@@ -73,6 +73,7 @@ export type ChatOpen = {
 	mode?: ChatMode;
 	keep?: boolean;
 	profile?: ChatProfile;
+	workspace?: Workspace;
 };
 
 export type ClaudeSource = {
@@ -122,6 +123,7 @@ const openLocal = async (open: ChatOpen, io: OpenEnv, deps: ChatRunDeps): Promis
 			...(open.mode && {mode: open.mode}),
 			...(open.apiKeyOnly && {apiKeyOnly: true}),
 			...(open.profile && {profile: open.profile}),
+			...(open.workspace && {workspace: open.workspace}),
 		},
 		{
 			...deps,

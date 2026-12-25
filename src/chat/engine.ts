@@ -37,7 +37,7 @@ import {createClassifier} from './classifier.js';
 import type {ChatMode, RouteInfo} from '../deps/chat.js';
 import {applyVerdict, classifierPrompt, decideMain, noteContinuing, Router} from './router.js';
 import {tierMapFromState, type TierMap} from './tiers.js';
-import {PROFILE_LIMITS, type ChatProfile, type Tier} from '../deps/chat.js';
+import {narrowReader, PROFILE_LIMITS, type ChatProfile, type Tier, type Workspace} from '../deps/chat.js';
 import {createProfileGuard, profileAgents} from './profile-guard.js';
 
 const NO_SANDBOX_MODE = 'Sandbox mode is not available because the Bash sandbox cannot start';
@@ -53,6 +53,7 @@ export type EngineOpen = {
 	apiKeyOnly?: boolean;
 	mode?: ChatMode;
 	profile?: ChatProfile;
+	workspace?: Workspace;
 };
 
 export type EngineDeps = {
@@ -155,7 +156,9 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 		throw new Error(`Claude request failed: ${scrub(err instanceof Error ? err.message : String(err))}`);
 	}
 
-	const paths = await withProjects(resolvePaths(dataDir, deps.moduleDir));
+	const wide = await withProjects(resolvePaths(dataDir, deps.moduleDir));
+	// A subchat writes only in its workspace: every reader of the projects below sees no more.
+	const paths = wide.projects ? {...wide, projects: narrowReader(wide.projects, open.workspace)} : wide;
 	ensureMdLinks(paths);
 	restrictDataDirs(paths);
 	const leftovers = createLeftoverSweeper({dirs: () => [paths.projectDir, ...additionalDirsOf(paths)], log});

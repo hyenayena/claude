@@ -31,7 +31,7 @@ import {readSessionTitle, transcriptFile} from './chat/title.js';
 import {openSource, type ChatOpen, type ClaudeSource} from './chat/open.js';
 import {hostCall, hostedExtras, hostFeeds} from './chat/hosted.js';
 import type {ClaudeChatHandle} from './chat/handle.js';
-import {isInteractive, makeScrub, type AskEnv, type ChatProvider, type ChatSession, type Origin, type OpenedChat, type OpenEnv, type OpenRequest, type RunningInfo} from './deps/chat.js';
+import {isFollowUp, isInteractive, makeScrub, type AskEnv, type ChatProvider, type ChatSession, type Origin, type OpenedChat, type OpenEnv, type OpenRequest, type RunningInfo} from './deps/chat.js';
 import type {Credential, CredentialInfo, QueryFn} from './types.js';
 
 const DEFAULT_TIMEOUT_MS = 5 * 60 * 1000;
@@ -177,6 +177,7 @@ export const createClaudeProvider = (hub: SessionHub, deps: ClaudeDeps): ChatPro
 		label: 'Claude Code',
 		modes: ['default', 'acceptEdits', 'sandbox', 'plan', 'auto'],
 		profiles: true,
+		workspaces: true,
 		redact: text => redactor(active)(text),
 
 		hostCall: (op, arg, session) => hostCall(hub, op, arg, session),
@@ -214,6 +215,7 @@ export const createClaudeProvider = (hub: SessionHub, deps: ClaudeDeps): ChatPro
 				...(req.keep !== undefined && {keep: req.keep}),
 				...(keyOnly && {apiKeyOnly: true}),
 				...(req.profile && {profile: req.profile, attach: false, keep: false}),
+				...(req.workspace && {workspace: req.workspace, attach: false, keep: false}),
 			};
 			const source = await openSource(open, io, hub.runDeps());
 			if (!source) return undefined;
@@ -362,7 +364,8 @@ export const createClaudeProvider = (hub: SessionHub, deps: ClaudeDeps): ChatPro
 			shell: {feed: source.watch, hasTmp: source.shellRoot !== undefined},
 			pin: {current: source.pin.current, subscribe: source.pin.subscribe},
 			admitSend: origin => {
-				if (keyOnlyFor(origin) && !keyOnly) throw new Error(API_KEY_ONLY);
+				// A follow-up is the outcome of work the user started from this chat; the chat module bounds what it may start.
+				if (keyOnlyFor(origin) && !isFollowUp(origin) && !keyOnly) throw new Error(API_KEY_ONLY);
 			},
 			close: () => source.close(),
 			flush: async () => {
