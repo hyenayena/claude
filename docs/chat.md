@@ -99,7 +99,7 @@ The provider sets `profiles: true`: a module (clan) opens the user's chat with a
 - `Agent`/`Task` only for profile agents, rewritten to run in the foreground under the agent's name (`model`, `effort`, `mode`, `isolation` removed);
 - `Agent`/`Task`/`SendMessage` calls are capped per user message (`turnAgentCalls`, default 3; the count resets only when a user message is sent).
 
-**What a persona hears** (`agentInput: 'turn'`; `observe`, `inputFor`, `composeAgentInput`): the `prompt` of `Agent`/`Task` and the `message` of `SendMessage` become the user's last message, then what the other personas said since.
+**What a persona hears** (`agentInput: 'turn'`; `observe`, `inputFor`; chat's `createTableLog`): the `prompt` of `Agent`/`Task` and the `message` of `SendMessage` become the user's last message, then what the other personas said since. Before that comes what it missed since it was last called; one started anew gets the whole talk. A subchat's report is told as a report, not as the user's words.
 
 - Those lines are labelled, one row each (line breaks become ` / `), at most 8, capped. The tracker is chat's `trackEvent`.
 - The hook composes both; the bridge composes an allowed `SendMessage` again as a second layer.

@@ -1,6 +1,6 @@
 import type {AgentDefinition} from '@anthropic-ai/claude-agent-sdk';
 import type {Logger} from '../../../../src/api.js';
-import {AGENT_TOOLS, SPAWN_TOOLS, dropCalls, newTracker, trackEvent, type ChatEvent, type ChatProfile, type ProfileLine} from '../deps/chat.js';
+import {AGENT_TOOLS, SPAWN_TOOLS, createTableLog, dropCalls, newTracker, trackEvent, type ChatEvent, type ChatProfile, type TableEntry} from '../deps/chat.js';
 import type {TierMap} from './tiers.js';
 
 export const DEFAULT_TURN_AGENT_CALLS = 3;
@@ -8,25 +8,6 @@ export const PERSONAS_HAVE_NO_TOOLS = 'Personas have no tools';
 const PERSONA_MAX_TURNS = 3;
 const STRIPPED_OPTIONS = ['model', 'effort', 'mode', 'isolation'];
 export const WAIT_FOR_USER = "Wait for the user's message";
-export const USER_TEXT_CAP = 8000;
-export const LINE_TEXT_CAP = 2000;
-export const TABLE_LINES = 8;
-export const INPUT_CAP = 16 * 1024;
-const KEPT_LINES = 16;
-
-const cap = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max)}…` : text);
-
-// A persona line is one row, so a line break inside it cannot fake another speaker's row.
-const LINE_BREAKS = new RegExp('\\s*[\\r\\n\\u0085\\u2028\\u2029]+\\s*', 'g');
-const oneRow = (text: string): string => text.replace(LINE_BREAKS, ' / ').trim();
-
-export const composeAgentInput = (userText: string, lines: readonly ProfileLine[], labels: Record<string, string>): string => {
-	const head = `The user says:\n${cap(userText, USER_TEXT_CAP)}`;
-	const rows = lines.slice(-TABLE_LINES).map(l => `${labels[l.agent] ?? l.agent}: ${cap(oneRow(l.text), LINE_TEXT_CAP)}`);
-	const build = () => (rows.length === 0 ? head : `${head}\n\nSaid at the table since then:\n${rows.join('\n')}`);
-	while (rows.length > 0 && build().length > INPUT_CAP) rows.shift();
-	return build();
-};
 
 export type GuardVerdict =
 	| {kind: 'allow'}
@@ -55,14 +36,14 @@ export const profileAgents = (profile: ChatProfile, map: TierMap): Record<string
 		]),
 	);
 
-export const createProfileGuard = (profile: ChatProfile, log?: Logger): ProfileGuard => {
+export const createProfileGuard = (profile: ChatProfile, log?: Logger, earlier?: readonly TableEntry[]): ProfileGuard => {
 	const names = Object.keys(profile.agents);
 	const limit = profile.turnAgentCalls ?? DEFAULT_TURN_AGENT_CALLS;
 	const labels = Object.fromEntries(Object.entries(profile.agents).map(([name, a]) => [name, a.label]));
 	let calls = 0;
 	let tracker = newTracker(profile);
-	let userText: string | undefined;
-	let lines: ProfileLine[] = [];
+	const table = createTableLog(profile, earlier);
+	let asked = false;
 	// Personas called since the user message and those whose line came back: with the same input a second call only repeats the line.
 	let called = new Set<string>();
 	let answered = new Set<string>();
@@ -73,11 +54,13 @@ export const createProfileGuard = (profile: ChatProfile, log?: Logger): ProfileG
 	};
 
 	const compose = (tool: string, input: Record<string, unknown>): Record<string, string> | undefined => {
-		if (profile.agentInput !== 'turn' || userText === undefined) return undefined;
+		if (profile.agentInput !== 'turn') return undefined;
 		const to = addressee(tool, input);
 		if (to === undefined) return undefined;
-		const text = composeAgentInput(userText, lines.filter(l => l.agent !== to), labels);
-		log?.debug('profile agent input', {tool, lines: Math.min(lines.length, TABLE_LINES), userChars: userText.length, chars: text.length});
+		// Agent starts a new subagent, which remembers nothing; SendMessage goes to the one that heard the earlier calls.
+		const text = table.input(to, SPAWN_TOOLS.has(tool));
+		if (text === undefined) return undefined;
+		log?.debug('profile agent input', {tool, chars: text.length});
 		return {[SPAWN_TOOLS.has(tool) ? 'prompt' : 'message']: text};
 	};
 
@@ -98,14 +81,16 @@ export const createProfileGuard = (profile: ChatProfile, log?: Logger): ProfileG
 		observe: event => {
 			if (event.type === 'sent') {
 				calls = 0;
-				userText = event.text;
-				lines = [];
+				asked = true;
+				table.sent(event.text, event.context);
 				called = new Set();
 				answered = new Set();
 			} else if (event.type === 'ui') {
+				const failed = event.event.kind === 'tool-result' && event.event.isError ? tracker.calls.get(event.event.toolUseId)?.persona : undefined;
+				if (failed !== undefined) table.forget(failed);
 				const step = trackEvent(tracker, event.event);
 				tracker = step.t;
-				if (step.lines.length > 0) lines = [...lines, ...step.lines].slice(-KEPT_LINES);
+				for (const line of step.lines) table.line(line.agent, line.text);
 				for (const line of step.lines) if (called.has(line.agent)) answered.add(line.agent);
 			} else if (event.type === 'turn-end' && event.outcome === 'interrupted') {
 				tracker = dropCalls(tracker);
@@ -119,7 +104,7 @@ export const createProfileGuard = (profile: ChatProfile, log?: Logger): ProfileG
 			const denial = staticDenial(tool, input, agentId);
 			if (denial !== undefined) return {kind: 'deny', reason: denial};
 			if (!AGENT_TOOLS.has(tool)) return {kind: 'allow'};
-			if (profile.agentInput === 'turn' && userText === undefined) return {kind: 'deny', reason: WAIT_FOR_USER};
+			if (profile.agentInput === 'turn' && !asked) return {kind: 'deny', reason: WAIT_FOR_USER};
 			const to = addressee(tool, input);
 			if (profile.agentInput === 'turn' && to !== undefined && answered.has(to)) {
 				return {kind: 'deny', reason: `${labels[to]} already answered this message; do not call them again before the user writes`};

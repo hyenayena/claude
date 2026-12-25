@@ -260,5 +260,5 @@ test('agentInput: the user message of each send reaches the Agent prompt', async
 	assert.equal(out.hookSpecificOutput.updatedInput.prompt, 'The user says:\nfirst');
 	await s.turn('second');
 	const next = (await s.agentCall({subagent_type: 'bo', prompt: 'cue'})) as unknown as {hookSpecificOutput: {updatedInput: {prompt: string}}};
-	assert.equal(next.hookSpecificOutput.updatedInput.prompt, 'The user says:\nsecond');
+	assert.equal(next.hookSpecificOutput.updatedInput.prompt, 'Said at the table before:\nUser: first\n\nThe user says:\nsecond');
 });

@@ -39,7 +39,7 @@ import {createClassifier} from './classifier.js';
 import type {ChatMode, RouteInfo} from '../deps/chat.js';
 import {applyVerdict, classifierPrompt, decideMain, noteContinuing, Router} from './router.js';
 import {tierMapFromState, type TierMap} from './tiers.js';
-import {narrowReader, PROFILE_LIMITS, type ChatProfile, type Tier, type Workspace} from '../deps/chat.js';
+import {narrowReader, PROFILE_LIMITS, type ChatProfile, type TableEntry, type Tier, type Workspace} from '../deps/chat.js';
 import {createProfileGuard, profileAgents} from './profile-guard.js';
 
 const NO_SANDBOX_MODE = 'Sandbox mode is not available because the Bash sandbox cannot start';
@@ -55,6 +55,8 @@ export type EngineOpen = {
 	apiKeyOnly?: boolean;
 	mode?: ChatMode;
 	profile?: ChatProfile;
+	// A module chat opened again: what was said at its table.
+	table?: readonly TableEntry[];
 	workspace?: Workspace;
 };
 
@@ -114,7 +116,7 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 	const credOpts: CredentialOpts = {env, dataDir, log, ...(deps.vault && {vault: deps.vault})};
 	const state = await store.read();
 	const {profile} = open;
-	const guard = profile && createProfileGuard(profile, log);
+	const guard = profile && createProfileGuard(profile, log, open.table);
 	const resume = chosen ?? (fresh || profile ? undefined : state.lastSessionId);
 	const subs = new Map<string, SessionSub>();
 	const subOf = (id: string | undefined): SessionSub | undefined => (id === undefined ? undefined : (subs.get(id) ?? sessionSubscription(dataDir, id)));

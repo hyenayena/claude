@@ -431,12 +431,12 @@ export class ChatSession implements ChatController, PermissionPrompter {
 		this.turnHandle = handle;
 		this.armTurnTimer(this.timeoutMs);
 		if (this.opts.route && !command && !text.startsWith('/')) {
-			this.emit({type: 'sent', text});
+			this.emit({type: 'sent', text, ...(context !== undefined && {context})});
 			this.startRouting(handle, text, lead, images);
 			return;
 		}
 		this.pushUser(handle, text, command, undefined, lead, images);
-		this.emit({type: 'sent', text});
+		this.emit({type: 'sent', text, ...(context !== undefined && {context})});
 	}
 
 	private startRouting(handle: Handle, text: string, lead: string[], images: Images): void {
