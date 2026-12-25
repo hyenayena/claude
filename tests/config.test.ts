@@ -374,9 +374,21 @@ describe('buildChatOptions', () => {
 			assert.deepEqual(o.settingSources, []);
 		});
 
+		it('without instructions nothing brings in the hub CLAUDE.md or the auto memory', () => {
+			const env = buildEnv({}, paths, oauth);
+			assert.equal(env.CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD, '1');
+			const o = buildChatOptions({...base, env, profile});
+			assert.deepEqual(o.additionalDirectories, []);
+			assert.ok(!('CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD' in o.env!));
+			assert.equal(o.env!.CLAUDE_CODE_DISABLE_AUTO_MEMORY, '1');
+			assert.equal(o.env!.CLAUDE_CONFIG_DIR, env.CLAUDE_CONFIG_DIR);
+		});
+
 		it('keeps the setting sources when instructions are loaded', () => {
 			const {loadInstructions: _drop, ...loaded} = profile;
 			const o = buildChatOptions({...base, profile: loaded});
+			assert.ok(o.additionalDirectories!.length > 0);
+			assert.equal(o.env!.CLAUDE_CODE_DISABLE_AUTO_MEMORY, undefined);
 			assert.deepEqual(o.settingSources, buildOptions({...base, canUseTool: undefined} as never).settingSources);
 		});
 	});

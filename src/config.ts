@@ -489,6 +489,13 @@ export function soulSection(paths: Pick<ClaudePaths, 'mdDir'>): string {
 	return text ? `\n\nPersona and tone (SOUL.md from the md hub, already loaded; do not read it again):\n${text}` : '';
 }
 
+// The hub's CLAUDE.md comes through the additional directories, not the setting sources, and Claude Code adds its own
+// memory: a module chat without instructions must close all three, or its agents are told how to write code.
+function withoutInstructions(options: Options): Options {
+	const {CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: _hub, ...env} = options.env ?? {};
+	return {settingSources: [], additionalDirectories: [], env: {...env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1'}};
+}
+
 export function buildChatOptions(p: {
 	paths: ClaudePaths;
 	cred: Credential;
@@ -545,7 +552,7 @@ export function buildChatOptions(p: {
 		...tuned,
 		mcpServers: {},
 		strictMcpConfig: true,
-		...(profile.loadInstructions === false && {settingSources: []}),
+		...(profile.loadInstructions === false && withoutInstructions(tuned)),
 	};
 	return rulesInstalled() ? forProfile : withoutTools(forProfile);
 }
