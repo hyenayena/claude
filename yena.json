@@ -1,6 +1,6 @@
 {
 	"name": "claude",
-	"version": "0.47.14",
+	"version": "0.47.15",
 	"category": "integration",
 	"description": "Claude Code integration",
 	"runtime": "node",
@@ -17,7 +17,7 @@
 		},
 		"chat": {
 			"source": "chat",
-			"version": "^0.7.55"
+			"version": "^0.7.56"
 		},
 		"md": {
 			"source": "md",

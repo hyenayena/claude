@@ -1,7 +1,8 @@
 import {spawn} from 'node:child_process';
 
 export type LoginMethod = 'claude.ai' | 'console';
-export type LoginStatus = {loggedIn: boolean; method?: LoginMethod; subscriptionType?: string; email?: string};
+/** `signedOut`: Claude Code itself says so; without it `loggedIn: false` may also be a login of a kind not known here. */
+export type LoginStatus = {loggedIn: boolean; signedOut?: true; method?: LoginMethod; subscriptionType?: string; email?: string};
 export type LoginProbe = () => Promise<LoginStatus | undefined>;
 
 type CliOpts = {bin: string; env: Record<string, string | undefined>; timeoutMs?: number};
@@ -23,7 +24,7 @@ export const parseLoginStatus = (stdout: string): LoginStatus | undefined => {
 	if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
 	const r = raw as Record<string, unknown>;
 	if (typeof r.loggedIn !== 'boolean') return undefined;
-	if (!r.loggedIn) return {loggedIn: false};
+	if (!r.loggedIn) return {loggedIn: false, signedOut: true};
 	let method: LoginMethod | undefined;
 	if (r.authMethod === 'claude.ai') method = 'claude.ai';
 	else if (r.authMethod === 'api_key' && r.apiKeySource === '/login managed key') method = 'console';

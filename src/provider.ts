@@ -175,7 +175,7 @@ export const createClaudeProvider = (hub: SessionHub, deps: ClaudeDeps): ChatPro
 	const provider: ChatProvider = {
 		id: 'claude',
 		label: 'Claude Code',
-		modes: ['default', 'acceptEdits', 'plan', 'auto'],
+		modes: ['default', 'acceptEdits', 'sandbox', 'plan', 'auto'],
 		profiles: true,
 		redact: text => redactor(active)(text),
 

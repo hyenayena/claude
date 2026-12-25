@@ -473,6 +473,9 @@ export function isGuardedPath(realPath: string, projectDir: string): boolean {
 	return rel === 'CLAUDE.md' || rel === 'CLAUDE.local.md' || first === '.claude';
 }
 
+/** An isolated project's own instructions: a change is shown and asked about each time. */
+const INSTRUCTIONS = new Set(['CLAUDE.md', 'CLAUDE.local.md']);
+
 export type EditTargetClass =
 	| 'deny-outside'
 	| 'deny-guard'
@@ -484,7 +487,8 @@ export type EditTargetClass =
 	| 'deny-readonly'
 	| 'deny-image'
 	| 'deny-rules'
-	| 'ask-rules';
+	| 'ask-rules'
+	| 'ask-guard';
 
 async function projectTarget(real: string, access: ProjectAccess): Promise<'readonly' | {dir: string; docs: boolean} | undefined> {
 	const managed = await realList(access.managed);
@@ -522,8 +526,10 @@ export async function classifyEditTarget(filePath: string, scope: Scope): Promis
 		if (verdict !== undefined) {
 			const rules = await rulesVerdict(real, scope);
 			if (rules.write === 'deny') return 'deny-rules';
-			if (!verdict.docs && isGuardedPath(real, verdict.dir)) return 'deny-guard';
+			const guarded = !verdict.docs && isGuardedPath(real, verdict.dir);
+			if (guarded && !INSTRUCTIONS.has(path.relative(verdict.dir, real))) return 'deny-guard';
 			if (!(await isPathAllowed(real, scope))) return 'deny-secret';
+			if (guarded) return 'ask-guard';
 			if (rules.write === 'ask') return 'ask-rules';
 			return verdict.docs ? 'free' : 'auto-eligible';
 		}

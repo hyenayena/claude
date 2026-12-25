@@ -11,6 +11,7 @@ import {LIST_COMMANDS_TOOL, READ_OUTPUT_TOOL, RUN_COMMAND_TOOL} from '../deps/ch
 import {POLICY_ASK, POLICY_DENY, type PermissionPrompter, rulesDenied, toolUnavailableMessage} from './permission.js';
 import {BASH_REVIEW_MAX, CANCEL_MESSAGE, DENY_MESSAGE, DENY_REASON_PREFIX, DISMISS_MESSAGE, type Highlight, PAYLOAD_REVIEW_MAX, type PermissionDecision, type PermissionRequest, type Preview, QUESTION_LIMITS, type QuestionSpec, REASON_MAX} from '../deps/chat.js';
 import {BATCH_MAX_LINES, sanitizeBlock, sanitizeText} from '../kit.js';
+import {asksInSandbox} from './outward.js';
 import type {ProfileGuard} from './profile-guard.js';
 import {DEFERRED_FULL_MESSAGE, deferKey, type Deferred, deferredMessage, RESOLVE_DEFERRED_TOOL, summarize} from './deferred.js';
 import {outsideReason, readRules, WEB_KEY_PREFIX, webKey} from './policy-hook.js';
@@ -38,6 +39,10 @@ type Extras = {decisionReasonType?: unknown; requiresUserInteraction?: unknown};
 const PREVIEW_TIMEOUT_MS = 1500;
 export const PLAN_ACCEPT_EDITS_LABEL = 'Yes, and accept edits';
 export const MCP_TOOL_FIELD = '__mcpTool';
+// What Claude Code calls its question about an address a sandboxed command connects to.
+const NETWORK_TOOL = 'SandboxNetworkAccess';
+const NETWORK_KEY_PREFIX = 'net:';
+const HOST = /^(?=.{1,253}$)[a-z0-9:_](?:[a-z0-9._:-]*[a-z0-9])?$/i;
 const ALWAYS_COMMAND_MAX = 2000;
 const ALWAYS_LABEL = 'Always allow this exact command in this chat';
 
@@ -235,6 +240,11 @@ export function createChatCanUseTool(deps: PermissionBridgeDeps): CanUseTool {
 			prompter.audit({outcome: 'always-allowed', toolName: 'Bash', summary: command});
 			return {behavior: 'allow', updatedInput: input, toolUseID: b.id};
 		}
+		const held = b.defaultToNo || b.reasonType === 'safetyCheck' || b.reasonType === 'rule' || b.interaction || rulesAsk;
+		if (prompter.mode === 'sandbox' && deps.sandboxed === true && !held && !asksInSandbox(command)) {
+			prompter.audit({outcome: 'auto-accepted', toolName: 'Bash', summary: command});
+			return {behavior: 'allow', updatedInput: input, toolUseID: b.id};
+		}
 		const rulable = (opts.suggestions ?? []).some(
 			s => s.type === 'addRules' && s.rules.some(r => r.toolName === 'Bash'),
 		);
@@ -301,7 +311,7 @@ export function createChatCanUseTool(deps: PermissionBridgeDeps): CanUseTool {
 		const added = countLines(String(input.new_string ?? input.content));
 		const removed = toolName === 'Edit' ? countLines(String(input.old_string)) : 0;
 		const autoEdit =
-			cls === 'free' || (prompter.mode === 'acceptEdits' && cls === 'auto-eligible' && b.reasonType === undefined);
+			cls === 'free' || ((prompter.mode === 'acceptEdits' || prompter.mode === 'sandbox') && cls === 'auto-eligible' && b.reasonType === undefined);
 		if (autoEdit && !b.defaultToNo && !b.interaction) {
 			prompter.audit({
 				outcome: 'auto-accepted',
@@ -398,6 +408,36 @@ export function createChatCanUseTool(deps: PermissionBridgeDeps): CanUseTool {
 		return denyFor(d, b.id);
 	};
 
+	const handleNetwork = async (input: Record<string, unknown>, opts: Opts): Promise<PermissionResult> => {
+		const b = base(opts);
+		const host = typeof input.host === 'string' ? input.host.toLowerCase() : '';
+		if (!HOST.test(host)) return policyDeny(NETWORK_TOOL, POLICY_DENY.invalidInput, 'invalid host', b.id);
+		const key = `${NETWORK_KEY_PREFIX}${host}`;
+		if (prompter.hasApproved(key)) {
+			prompter.audit({outcome: 'always-allowed', toolName: NETWORK_TOOL, summary: host});
+			return {behavior: 'allow', updatedInput: input, toolUseID: b.id};
+		}
+		const d = await ask(
+			{
+				kind: 'tool',
+				id: randomUUID(),
+				seq: ++seq,
+				toolName: 'WebFetch',
+				input: {url: host},
+				cwd: projectDir,
+				description: `A command in the sandbox wants to connect to ${host}`,
+				highlights: [],
+				defaultToNo: false,
+				always: {label: `Yes, always for ${sanitizeText(host, 253)}`},
+				oversize: false,
+			},
+			opts.signal,
+		);
+		if (d.kind !== 'allow') return denyFor(d, b.id);
+		if (d.always === true) prompter.remember(key);
+		return {behavior: 'allow', updatedInput: input, toolUseID: b.id};
+	};
+
 	const handleMcp = async (toolName: string, input: Record<string, unknown>, opts: Opts): Promise<PermissionResult> => {
 		const b = base(opts);
 		const key = `mcp:${toolName}`;
@@ -481,6 +521,9 @@ export function createChatCanUseTool(deps: PermissionBridgeDeps): CanUseTool {
 				return {behavior: 'allow', updatedInput: input, toolUseID: opts.toolUseID};
 			case 'WebFetch':
 				return handleWebFetch(input, opts);
+			case NETWORK_TOOL:
+				if (prompter.mode !== 'sandbox') return policyDeny(toolName, toolUnavailableMessage(toolName), 'unknown tool', opts.toolUseID);
+				return handleNetwork(input, opts);
 			case 'ExitPlanMode':
 				return handlePlanExit(input, opts);
 			case 'Agent':

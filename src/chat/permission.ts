@@ -68,6 +68,7 @@ export const scratchDenied = (scratch: string): string =>
 export const POLICY_ASK = {
 	rulesRead: 'A rules file asks the user before this path is read.',
 	rulesWrite: 'A rules file asks the user before this path is changed.',
+	projectInstructions: "A project's CLAUDE.md is what every assistant there is told, so the user is asked before each change.",
 	rulesBash: 'A rules file asks the user before a path this command names is read or changed.',
 } as const;
 export const toolUnavailableMessage = (name: string): string =>

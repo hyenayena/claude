@@ -45,6 +45,7 @@ Names and emails are shown on screen only, never logged.
 
 **`claude auth login [--console|--claudeai] [--sso] [--email <address>]`** hands the terminal to Claude Code's own browser login, with the module's config dir and without credentials from the environment.
 
+- **When the login has ended** (Claude Code reports it signed out while its file is still there) a chat says so as it opens, not only when a message fails. It stays open: sign in and go on.
 - There is one login, the account `login`; `--name` is refused. So is signing in while a chat is answering.
 
 **`claude auth order <account>…`** puts these first, the others keep their order after them.

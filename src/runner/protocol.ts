@@ -155,7 +155,7 @@ const arr = (v: unknown, what: string, max: number): unknown[] =>
 	Array.isArray(v) && v.length <= max ? v : fail(`${what} must be a list of at most ${max}`);
 const has = (o: Rec, key: string): boolean => o[key] !== undefined && o[key] !== null;
 
-const MODES = ['default', 'acceptEdits', 'plan', 'auto'] as const;
+const MODES = ['default', 'acceptEdits', 'sandbox', 'plan', 'auto'] as const;
 const STATES = ['idle', 'running', 'closed'] as const;
 const POLICIES = ['safe', 'confirm', 'deny'] as const;
 const RUN_STATUSES = ['ok', 'error', 'invalid', 'unknown', 'denied', 'declined', 'off', 'busy', 'timeout', 'aborted'] as const;

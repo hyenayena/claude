@@ -151,6 +151,7 @@ export function createPolicyHook(scope: Scope, configDir?: string, hookOpts: Pol
 				) {
 					return denyWith(POLICY_DENY.privileged);
 				}
+				if (cls === 'ask-guard') return askWith(POLICY_ASK.projectInstructions);
 				return cls === 'ask-rules' ? askWith(POLICY_ASK.rulesWrite) : allow;
 			}
 			case 'WebFetch': {

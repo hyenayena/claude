@@ -6,7 +6,8 @@ import {after, test} from 'node:test';
 import type {CanUseTool} from '@anthropic-ai/claude-agent-sdk';
 import {createConsoleFlags} from '../../src/chat/console-tools.js';
 import {createChatCanUseTool} from '../../src/chat/permission-bridge.js';
-import {type PermissionPrompter, POLICY_DENY, scratchDenied, toolUnavailableMessage} from '../../src/chat/permission.js';
+import {bashHighlights} from '../../src/chat/risk.js';
+import {type PermissionPrompter, POLICY_ASK, POLICY_DENY, scratchDenied, toolUnavailableMessage} from '../../src/chat/permission.js';
 import {CANCEL_MESSAGE, DENY_MESSAGE, DISMISS_MESSAGE, type AuditEntry, type ChatMode, type PermissionDecision, type PermissionRequest, QUESTION_LIMITS} from '../../src/deps/chat.js';
 import {buildScope} from '../../src/policy.js';
 
@@ -673,4 +674,40 @@ test('Write in the own scratch is accepted without a prompt and the shared sessi
 	assert.equal(bad?.behavior === 'deny' && bad.message, scratchDenied(scratch));
 	const read = await call('Read', {file_path: path.join(sessionTmp, 'claude-settings-abc.json')});
 	assert.equal(read?.behavior === 'deny' && read.message, scratchDenied(scratch));
+});
+
+test('sandbox mode: sandboxed commands and edits run without asking; a push, a new address and a rules ask do not', async () => {
+	const {call, prompter} = setup({sandboxed: true, highlights: bashHighlights});
+	prompter.mode = 'sandbox';
+	for (const command of ['make all', 'rm -rf dist', 'python3 -c "print(1)"']) assert.equal((await call('Bash', {command}))?.behavior, 'allow');
+	assert.equal((await call('Edit', {file_path: f('src/a.ts'), old_string: 'x', new_string: 'y'}))?.behavior, 'allow');
+	assert.equal(prompter.requests.length, 0);
+	await call('Bash', {command: 'git push'});
+	await call('Bash', {command: 'make'}, {decisionReasonType: 'safetyCheck'});
+	await call('Bash', {command: 'make'}, {decisionReason: POLICY_ASK.rulesBash});
+	assert.equal(prompter.requests.length, 3);
+	prompter.next = {kind: 'allow', always: true};
+	const input = {host: 'Example.com'};
+	const r = await call('SandboxNetworkAccess', input);
+	assert.equal(r?.behavior === 'allow' && r.updatedInput, input);
+	const asked = prompter.requests.at(-1)!;
+	assert.match(asked.kind === 'tool' ? asked.description! : '', /connect to example\.com/);
+	await call('SandboxNetworkAccess', {host: 'example.com'});
+	assert.equal(prompter.requests.length, 4, 'an address allowed for good is not asked again');
+	assert.equal((await call('SandboxNetworkAccess', {host: 'a b'}))?.behavior, 'deny');
+	prompter.next = {kind: 'deny'};
+	assert.equal((await call('SandboxNetworkAccess', {host: 'other.example'}))?.behavior, 'deny');
+});
+
+test('without the sandbox, or in another mode, commands ask and a new address is refused', async () => {
+	const off = setup();
+	off.prompter.mode = 'sandbox';
+	await off.call('Bash', {command: 'make'});
+	assert.equal(off.prompter.requests.length, 1);
+	const edits = setup({sandboxed: true});
+	edits.prompter.mode = 'acceptEdits';
+	await edits.call('Bash', {command: 'make'});
+	assert.equal(edits.prompter.requests.length, 1);
+	assert.equal((await edits.call('SandboxNetworkAccess', {host: 'example.com'}))?.behavior, 'deny');
+	assert.equal(edits.prompter.requests.length, 1);
 });

@@ -16,7 +16,7 @@ const j = (o: unknown) => JSON.stringify(o);
 const base = {projectsDirectory: '/p', configDirectory: '/c', apiProvider: 'firstParty', analyticsDisabled: false};
 
 test('parseLoginStatus: logged out', () => {
-	assert.deepEqual(parseLoginStatus(j({loggedIn: false, authMethod: 'none', ...base})), {loggedIn: false});
+	assert.deepEqual(parseLoginStatus(j({loggedIn: false, authMethod: 'none', ...base})), {loggedIn: false, signedOut: true});
 });
 
 test('parseLoginStatus: claude.ai keeps valid subscriptionType and email, drops org', () => {
@@ -113,7 +113,7 @@ test('probeLogin passes a scrubbed env and parses JSON whatever the exit code', 
 		{PATH: process.env.PATH, ANTHROPIC_API_KEY: 'k', CLAUDE_CODE_OAUTH_TOKEN: 't', ANTHROPIC_AUTH_TOKEN: 'a'},
 		paths,
 	);
-	assert.deepEqual(await probeLogin({bin, env}), {loggedIn: false});
+	assert.deepEqual(await probeLogin({bin, env}), {loggedIn: false, signedOut: true});
 	const names = (await readFile(join(dir, 'names'), 'utf8')).split('\n');
 	assert.ok(names.includes('CLAUDE_CONFIG_DIR'));
 	assert.ok(names.includes('DISABLE_AUTOUPDATER'));

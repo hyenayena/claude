@@ -58,7 +58,8 @@ export const refreshLoginInfo = async (opts: CredentialOpts, force = false): Pro
 	if (!opts.probeLogin) return;
 	const now = (opts.now ?? Date.now)();
 	const seen = loginInfo.get(opts.dataDir);
-	if (!force && seen && now - seen.at < LOGIN_TTL_MS) return;
+	// Signed out is asked again each time: the user may have signed in since, outside of yena too.
+	if (!force && seen && !seen.status?.signedOut && now - seen.at < LOGIN_TTL_MS) return;
 	let status: LoginStatus | undefined;
 	try {
 		status = await opts.probeLogin();
@@ -66,6 +67,13 @@ export const refreshLoginInfo = async (opts: CredentialOpts, force = false): Pro
 	}
 	loginInfo.set(opts.dataDir, {at: now, status});
 };
+
+export const SIGNED_OUT_NOTICE =
+	'Claude Code is signed out: its login has ended, so messages will fail. Run "claude auth login" and go on in this chat.';
+
+/** The credential is Claude Code's login, whose file is still there, but Claude Code no longer takes it. */
+export const isSignedOut = (opts: Pick<CredentialOpts, 'dataDir'>, cred: CredentialInfo): boolean =>
+	cred.source === 'claude-login' && loginInfo.get(opts.dataDir)?.status?.signedOut === true;
 
 export const accountsCtx = (opts: CredentialOpts): AccountsCtx => {
 	const configDir = join(opts.dataDir, 'config');

@@ -4,7 +4,9 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {after, describe, it} from 'node:test';
 import {createPolicyHook} from '../src/chat/policy-hook.js';
-import {POLICY_DENY} from '../src/chat/permission.js';
+import {createChatCanUseTool} from '../src/chat/permission-bridge.js';
+import {type PermissionPrompter, POLICY_DENY} from '../src/chat/permission.js';
+import type {PermissionRequest} from '../src/deps/chat.js';
 import {buildChatHint, buildOptions, resolvePaths, withProjects} from '../src/config.js';
 import {loadProjectAccess, type ProjectAccess, type ProjectAccessReader} from '../src/deps/project.js';
 import {buildChatSettings, buildScope, classifyEditTarget, isPathAllowed} from '../src/policy.js';
@@ -83,13 +85,30 @@ describe('policy with projects', () => {
 		assert.equal(await cls(path.join(workplace, 'web', 'src', 'new.ts')), 'auto-eligible');
 		assert.equal(await cls(path.join(workplace, 'web', '.gitignore')), 'auto-eligible');
 		assert.equal(await cls(path.join(workplace, 'web', '.env')), 'deny-secret');
-		assert.equal(await cls(path.join(workplace, 'web', 'CLAUDE.md')), 'deny-guard');
+		assert.equal(await cls(path.join(workplace, 'web', 'CLAUDE.md')), 'ask-guard');
+		assert.equal(await cls(path.join(workplace, 'web', '.claude', 'settings.json')), 'deny-guard');
 		assert.equal(await cls(path.join(webStage, 'a.txt')), 'auto-eligible');
 		assert.equal(await cls(path.join(docs, 'web', 'CLAUDE.md')), 'free');
 		assert.equal(await cls(path.join(workplace, 'api', 'a.txt')), 'deny-readonly');
 		assert.equal(await cls(path.join(apiStage, 'a.txt')), 'deny-readonly');
 		assert.equal(await cls(path.join(docs, 'api', 'x.md')), 'deny-readonly');
 		assert.equal(await cls(path.join(workplace, 'web')), 'deny-readonly', 'the project folder itself');
+	});
+
+	it("asks before each change of a project's CLAUDE.md in every mode, through the hook too", async () => {
+		current = access(['web']);
+		const file = path.join(workplace, 'web', 'CLAUDE.md');
+		const input = {file_path: file, content: 'x'};
+		const hook = createPolicyHook(scope, paths.configDir);
+		const out = await hook({hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: input} as never, 'x', {signal: new AbortController().signal});
+		assert.equal((out as {hookSpecificOutput?: {permissionDecision?: string}}).hookSpecificOutput?.permissionDecision, 'ask');
+		const asked: PermissionRequest[] = [];
+		for (const mode of ['default', 'acceptEdits', 'sandbox'] as const) {
+			const prompter: PermissionPrompter = {mode, request: async r => (asked.push(r), {kind: 'allow'}), hasApproved: () => true, remember() {}, audit() {}};
+			const tool = createChatCanUseTool({scope, projectDir, mdDir: paths.mdDir, prompter, sandboxed: true});
+			assert.equal((await tool('Write', input, {signal: new AbortController().signal, toolUseID: 't'} as never))?.behavior, 'allow');
+		}
+		assert.equal(asked.length, 3);
 	});
 
 	it('follows symlinks to their target', async () => {

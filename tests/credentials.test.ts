@@ -17,6 +17,7 @@ import {
 	type CredentialOpts,
 	describeCredential,
 	inspectFileMode,
+	isSignedOut,
 	listCredentialSources,
 	loadBundle,
 	makeRedactor,
@@ -281,6 +282,21 @@ test('apiKeyOnly: the pin when it is a key, else the first usable key; none -> r
 	const consoleLogin = await setup({}, fakeCredentials(), {probeLogin: signedIn({method: 'console'})});
 	await writeLogin(consoleLogin.dataDir);
 	assert.equal((await requireCredential(consoleLogin.opts, {apiKeyOnly: true})).account, 'login', 'a Console login is an API key');
+});
+
+test('a login Claude Code no longer takes is told, and asked again each time', async () => {
+	let status: LoginStatus = {loggedIn: false, signedOut: true};
+	let probes = 0;
+	const t = await setup({}, fakeCredentials(), {probeLogin: async () => (probes++, status)});
+	await writeLogin(t.dataDir);
+	const cred = await requireCredential(t.opts);
+	assert.equal(cred.source, 'claude-login');
+	assert.equal(isSignedOut(t.opts, cred), true);
+	status = {loggedIn: true, method: 'claude.ai'};
+	assert.equal(isSignedOut(t.opts, await requireCredential(t.opts)), false);
+	assert.equal(probes, 2);
+	await requireCredential(t.opts);
+	assert.equal(probes, 2);
 });
 
 test('the login account: present from the file or the probe, kind and email only from the probe', async () => {

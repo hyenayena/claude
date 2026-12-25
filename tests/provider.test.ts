@@ -64,7 +64,7 @@ test('the provider describes itself', async () => {
 	const {provider} = await setup();
 	assert.equal(provider.id, 'claude');
 	assert.equal(provider.label, 'Claude Code');
-	assert.deepEqual(provider.modes, ['default', 'acceptEdits', 'plan', 'auto']);
+	assert.deepEqual(provider.modes, ['default', 'acceptEdits', 'sandbox', 'plan', 'auto']);
 	assert.equal(provider.validModel('claude-test-1'), true);
 	assert.equal(provider.validModel('bad model'), false);
 });

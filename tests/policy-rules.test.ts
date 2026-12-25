@@ -125,7 +125,7 @@ describe('classifyEditTarget with rules', () => {
 		assert.equal(await at('k.pem'), 'deny-secret');
 		assert.equal(await at('.yena/x'), 'deny-secret');
 		assert.equal(await at('.claude/s.json'), 'deny-guard');
-		assert.equal(await at('CLAUDE.md'), 'deny-guard');
+		assert.equal(await at('CLAUDE.md'), 'ask-guard');
 		assert.equal(await at('a.ts'), 'auto-eligible');
 		session = ['web'];
 	});

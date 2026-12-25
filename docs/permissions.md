@@ -11,20 +11,32 @@ What the model may read, write and run in the chat and in `ask`. Back to the [RE
 
 ## Permission modes
 
-`Permission mode` in the chat's `Chat` tab (`permissionMode` in `<YENA_DATA>/chat/prefs.json`) is the mode new chats start in, and switches the open chat at once. Shift+Tab cycles default → accept-edits → plan → auto for the open chat only; switching to accept-edits or auto asks for confirmation with Enter.
+`Permission mode` in the chat's `Chat` tab (`permissionMode` in `<YENA_DATA>/chat/prefs.json`) is the mode new chats start in, and switches the open chat at once. Shift+Tab cycles default → accept-edits → sandbox → plan → auto for the open chat only; switching to accept-edits, sandbox or auto asks for confirmation with Enter.
 
 | Mode | What happens |
 |---|---|
 | `default` | Every Edit, Write and Bash call asks (the md hub and the chat's scratch folder do not) |
 | `accept-edits` | Edit and Write inside the project are accepted without asking; the bridge decides, the SDK stays in `default` |
+| `sandbox` | As accept-edits, and Bash commands in the [sandbox](sandbox.md) run without asking too, see [Sandbox mode](#sandbox-mode). Only Shift+Tab turns it on |
 | `plan` | The model researches and proposes a plan without changing anything |
 | `auto` | Claude Code's classifier approves or denies each call; what it cannot decide goes to you, see [Auto mode](#auto-mode) |
 
 **Plan mode** (SDK `permissionMode: 'plan'`). When the model calls `ExitPlanMode` you are asked to start: Yes goes to default mode, "Yes, and accept edits" to accept-edits, No with a reason keeps it planning. The plan is written to `config/plans/`, the one part of the config dir the model may write.
 
+### Sandbox mode
+
+For work without a question at every new command. What still asks:
+
+- `git push`, publishing a package or an image, `gh` and `glab` (`src/chat/outward.ts`);
+- a new network address: the prompt names the host, "always" keeps it. The other modes refuse such an address;
+- a command that names `CLAUDE.md` or `.claude`, and any path a rules file asks about;
+- what Claude Code itself marks as needing you.
+
+Denials hold as in every mode. `git push` is recognised by the command's text, so a script that pushes by itself is not caught. Without a working sandbox the mode is the same as accept-edits.
+
 ### Auto mode
 
-- **Switching:** a running query with `Query.setPermissionMode`, a new one gets it in its options. If the SDK rejects it (account, model or version without auto mode) the chat falls back to `default` and prints `Auto mode is unavailable: <reason>`.
+- **Switching:** a running query with `Query.setPermissionMode`, a new one gets it in its options. If the SDK rejects it (account, model or version without auto mode) the chat falls back to `default` and prints `This mode is unavailable: <reason>`.
 - **What the classifier knows:** the `autoMode` block (`src/chat/auto-mode.ts`) gives it yena's environment and allow rules at every spawn. The rules still apply under it.
 - **What it does not limit:** Bash commands inside the container that the classifier approves.
 
@@ -104,7 +116,7 @@ With the `project` module, the chat and `ask` read the projects in `/workplace` 
 
 **Writing** is refused ("that project is read-only in this work session") unless the target lands inside an isolated project's folder, its docs folder `<hub>/projects/<name>` or one of its stages.
 
-- Inside an isolated project the usual rules apply: secret files, `CLAUDE.md` and `.claude` are refused, a rules entry asks or refuses, the rest is accepted in `accept-edits`. Docs folders are free like the rest of the hub.
+- Inside an isolated project the usual rules apply: secret files and `.claude` are refused, a change of its `CLAUDE.md` or `CLAUDE.local.md` is shown and asked about each time in every mode, a rules entry asks or refuses, the rest is accepted in `accept-edits`. Docs folders are free like the rest of the hub.
 - `project isolate` and `project finish` take effect in the open chat at once: the module's `accessReader` is asked on every check. claude never reads the project module's files itself.
 
 | State of the project module | What follows |

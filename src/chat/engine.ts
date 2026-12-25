@@ -5,7 +5,7 @@ import type {AgentDefinition, Options} from '@anthropic-ai/claude-agent-sdk';
 import {additionalDirsOf, buildChatOptions, buildEnv, buildRouterOptions, ensureMdLinks, mainCacheTtl, resolvePaths, restrictDataDirs, withoutTools, withProjects, type ClaudePaths} from '../config.js';
 import type {LoginProbe} from '../claude-login.js';
 import {bindSession, chooseForSession, sessionSubscription, type SessionSub} from '../session-accounts.js';
-import {accountOfCredential, accountsCtx, liveSecrets, makeRedactor, prepareCredential, registerLogRedaction, requireCredential, vaultOf, type CredentialOpts} from '../credentials.js';
+import {accountOfCredential, accountsCtx, isSignedOut, liveSecrets, makeRedactor, prepareCredential, registerLogRedaction, requireCredential, SIGNED_OUT_NOTICE, vaultOf, type CredentialOpts} from '../credentials.js';
 import {type ChooseOpts, pinnedAccount} from '../accounts.js';
 import {degradedReason, type ClaudeVault} from '../vault.js';
 import {clip, errClass, noopLog} from '../log.js';
@@ -191,6 +191,10 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 	});
 	const status = vaultOf(credOpts).current().status;
 	if (status === 'no-grant' || status === 'error') io.warn(`Note: ${degradedReason(status)}`);
+	if (isSignedOut(credOpts, cred)) {
+		log.warn('login signed out');
+		io.warn(`Note: ${SIGNED_OUT_NOTICE}`);
+	}
 	// Without the rules module nothing decides what a tool may touch: the chat only talks (no tools, no sandbox).
 	const toolsOn = rulesInstalled();
 	if (!toolsOn) {

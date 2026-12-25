@@ -30,7 +30,7 @@ const policyPaths = async (): Promise<PolicyPaths> => ({
 	sharedDenied: await rulesSharedDenied({...fx.request, provider: 'claude'}),
 });
 
-const WRITE: Record<string, Verdict> = {free: 'allow', 'auto-eligible': 'allow', 'prompt-only': 'ask', 'ask-rules': 'ask'};
+const WRITE: Record<string, Verdict> = {free: 'allow', 'auto-eligible': 'allow', 'prompt-only': 'ask', 'ask-rules': 'ask', 'ask-guard': 'ask'};
 
 describe('claude follows the rules module', () => {
 	it('its file checks are at least as strict as the shared policy', async () => {
