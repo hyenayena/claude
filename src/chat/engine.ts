@@ -40,6 +40,7 @@ import {tierMapFromState, type TierMap} from './tiers.js';
 import {PROFILE_LIMITS, type ChatProfile, type Tier} from '../deps/chat.js';
 import {createProfileGuard, profileAgents} from './profile-guard.js';
 
+const NO_SANDBOX_MODE = 'Sandbox mode is not available because the Bash sandbox cannot start';
 const TITLE_RETRY_MS = [3_000, 10_000];
 
 export type EngineOpen = {
@@ -201,13 +202,19 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 		log.warn('rules module missing: tools off');
 		io.warn(`Note: ${NO_RULES_NOTICE}`);
 	}
-	// The sandbox is opt-in (the chatSandbox setting); once on, Bash never runs without it.
+	// The sandbox is opt-in (the chatSandbox setting); once on, Bash never runs without it. The sandbox mode turns it on
+	// too, for as long as the chat is in it.
 	const sandboxOn = toolsOn && state.chatSandbox === 'on';
-	const problem = sandboxOn ? (deps.sandboxProblem ?? sandboxProblem)(env.PATH) : undefined;
+	let checked: {problem: string | undefined} | undefined;
+	const problemNow = (): string | undefined => (checked ??= {problem: (deps.sandboxProblem ?? sandboxProblem)(env.PATH)}).problem;
+	const problem = sandboxOn ? problemNow() : undefined;
+	const boxedIn = (mode: ChatMode): boolean => toolsOn && (sandboxOn || mode === 'sandbox') && problemNow() === undefined;
+	let boxed = false;
 	if (problem !== undefined) {
 		log.warn('bash sandbox unavailable');
 		io.warn(`Warning: Bash is off in this chat because its sandbox cannot start: ${problem}.`);
 	}
+	if (!sandboxOn && toolsOn && open.mode === 'sandbox' && problemNow() !== undefined) io.warn(`Warning: ${NO_SANDBOX_MODE}: ${problemNow()}. Every Bash command asks.`);
 	if (paths.projects && typeof paths.projects.rulesFile !== 'function') log.info('project rules unavailable');
 	let rulesNow: Expansion | undefined;
 	try {
@@ -425,7 +432,8 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 			registerLogRedaction(log, cred);
 			const consoleFlags = createConsoleFlags();
 			const access = paths.projects?.readSync();
-			const box = sandboxOn && problem === undefined ? buildSandbox(paths, access && {...access, managed: []}, undefined, undefined, sandboxExtras) : undefined;
+			const box = boxedIn(prompter.mode) ? buildSandbox(paths, access && {...access, managed: []}, undefined, undefined, sandboxExtras) : undefined;
+			boxed = box !== undefined;
 			if (box) sandbox.spawned(box);
 			const routed = routedModel();
 			const options: Options = {
@@ -504,7 +512,13 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 		...(!profile && {route}),
 		// A process starts with the widest sandbox (Claude Code never widens past its start) and every change re-sends its
 		// instructions, so narrowing it before the first message spares the model the wide copy.
-		...(sandboxOn && problem === undefined && {prepare: () => sandbox.refresh()}),
+		...(toolsOn && {
+			prepare: async () => {
+				if (boxed) await sandbox.refresh();
+			},
+			respawn: () => boxed !== boxedIn(session.mode),
+			modeProblem: (mode: ChatMode) => (mode === 'sandbox' && problemNow() !== undefined ? `${NO_SANDBOX_MODE}: ${problemNow()}` : undefined),
+		}),
 		onReset: () => router.reset(),
 		preferAccount: () => {
 			const current = cred.account;

@@ -32,7 +32,7 @@ For work without a question at every new command. What still asks:
 - a command that names `CLAUDE.md` or `.claude`, and any path a rules file asks about;
 - what Claude Code itself marks as needing you.
 
-Denials hold as in every mode. `git push` is recognised by the command's text, so a script that pushes by itself is not caught. Without a working sandbox the mode is the same as accept-edits.
+Denials hold as in every mode. `git push` is recognised by the command's text, so a script that pushes by itself is not caught. The mode turns the Bash sandbox on by itself, also with the `Bash sandbox` setting off: the next message starts Claude Code again with it (the conversation goes on), and leaving the mode turns it off the same way. While a command or agent runs in the background the switch waits, and Bash asks. Where the sandbox cannot start, the chat says so and goes to the default mode.
 
 ### Auto mode
 

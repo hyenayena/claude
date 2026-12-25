@@ -39,6 +39,9 @@ export type ChatSessionOptions = {
 	idleCloseMs?: number;
 	idleCompact?: {minTokens: number; afterMs: number};
 	preferAccount?: () => boolean;
+	// The next message needs a new Claude Code process: what the mode asks for is fixed when a process starts.
+	respawn?: () => boolean;
+	modeProblem?: (mode: ChatMode) => string | undefined;
 	spawnedAccount?: () => {account: string; previous: string; reason: 'changed' | 'pinned'} | undefined;
 	route?: (p: {text: string; signal: AbortSignal; cache: CacheInfo; started: () => void}) => Promise<RouteResult | undefined>;
 	routeGuardMs?: number;
@@ -399,6 +402,10 @@ export class ChatSession implements ChatController, PermissionPrompter {
 				this.dropHandle();
 			}
 		}
+		if (this.handle && !this.hasRunningTasks() && this.opts.respawn?.()) {
+			this.log.info('sandbox changing');
+			this.dropHandle();
+		}
 		const warm = this.handle !== undefined;
 		let handle: Handle;
 		try {
@@ -592,6 +599,13 @@ export class ChatSession implements ChatController, PermissionPrompter {
 	setMode(mode: ChatMode): void {
 		if (this._state === 'closed') throw new Error('The chat is closed');
 		if (!MODE_CYCLE.includes(mode)) throw new Error('Unknown permission mode');
+		const problem = this.opts.modeProblem?.(mode);
+		if (problem !== undefined) {
+			this.log.warn('permission mode unavailable', {mode});
+			this.setMode('default');
+			this.emit({type: 'mode', mode: 'default', error: this.opts.redact(problem)});
+			return;
+		}
 		const previous = this._mode;
 		this._mode = mode;
 		this.log.info('permission mode set', {mode});

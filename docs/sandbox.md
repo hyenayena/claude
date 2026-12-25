@@ -2,7 +2,7 @@
 
 Runs the chat's Bash in Claude Code's sandbox (bubblewrap and socat). Optional, off by default as in Claude Code. Code: `src/chat/sandbox.ts`. Back to the [README](../README.md).
 
-Setting: `Bash sandbox` in the `Claude` tab (`chatSandbox: 'on'` in `state.json`). It applies to new chats.
+Setting: `Bash sandbox` in the `Claude` tab (`chatSandbox: 'on'` in `state.json`). It applies to new chats. The [sandbox mode](permissions.md#sandbox-mode) turns the sandbox on for as long as a chat is in it, whatever the setting.
 
 | | Off (default) | On |
 |---|---|---|
