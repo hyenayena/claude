@@ -92,6 +92,15 @@ const createClaudeCommands = (deps: ClaudeDeps & {onProps?: (p: Props) => void})
 	return [sh.chat, sh.claude] as const;
 };
 
+// Waits for the thing itself: a fixed pause is too short on a busy machine.
+const until = async (what: string, ready: () => unknown): Promise<void> => {
+	const end = Date.now() + 15_000;
+	while (!(await ready())) {
+		if (Date.now() > end) assert.fail(`waited too long: ${what}`);
+		await new Promise(r => setTimeout(r, 2));
+	}
+};
+
 const readState = async (dir: string) => JSON.parse(await readFile(join(dir, 'state.json'), 'utf8')) as Record<string, unknown>;
 
 test('missing credential throws before mount', async () => {
@@ -245,11 +254,7 @@ test('a first turn that hits the usage limit persists the session and the next s
 			p.controller.send('first');
 			await first;
 			assert.equal(p.controller.state, 'idle');
-			for (let i = 0; i < 50 && sent === 1; i++) {
-				const st = await readState(s.dataDir).catch(() => ({}) as Record<string, unknown>);
-				if (st.lastSessionId) break;
-				await new Promise(r => setTimeout(r, 5));
-			}
+			await until('the session is saved', async () => (await readState(s.dataDir).catch(() => undefined))?.lastSessionId);
 			assert.equal((await readState(s.dataDir)).lastSessionId, SID2);
 			const second = turnDone(p);
 			p.controller.send('second');
@@ -419,7 +424,7 @@ test('the chat permission bridge asks through the session instead of allowing si
 				opts: Record<string, unknown>,
 			) => Promise<{behavior: string}>;
 			const pending = canUseTool('Bash', {command: 'echo hi'}, {signal: new AbortController().signal, toolUseID: 't1', suggestions: []});
-			await new Promise(r => setTimeout(r, 20));
+			await until('the question', () => p.controller.pendingPermissions.length > 0);
 			assert.equal(p.controller.pendingPermissions.length, 1);
 			assert.equal(p.controller.pendingPermissions[0]!.kind, 'tool');
 			p.controller.answerPermission(p.controller.pendingPermissions[0]!.id, {kind: 'allow'});
@@ -457,7 +462,7 @@ test('the shipped bridge gets the real preview and highlight builders', async ()
 			const opts = (id: string) => ({signal: new AbortController().signal, toolUseID: id, suggestions: []});
 			void canUse('Edit', {file_path: file, old_string: 'two', new_string: '2'}, opts('e1'));
 			void canUse('Bash', {command: 'rm -rf x'}, opts('b1'));
-			await new Promise(r => setTimeout(r, 200));
+			await until('both questions', () => p.controller.pendingPermissions.length === 2);
 			const edit = p.controller.pendingPermissions.find(r => r.kind === 'tool' && r.toolName === 'Edit');
 			const bash = p.controller.pendingPermissions.find(r => r.kind === 'tool' && r.toolName === 'Bash');
 			assert.equal(edit?.kind, 'tool');
@@ -612,8 +617,7 @@ test('the chat is named after the first message, then after the title Claude Cod
 		p.controller.send('fix the build please');
 		assert.equal(p.controller.title, 'fix the build please');
 		await done;
-		await new Promise(r => setTimeout(r, 30));
-		assert.equal(p.controller.title, 'Build fix');
+		await until('the title of Claude Code', () => p.controller.title === 'Build fix');
 		check();
 	}});
 	await s.chat.run([], s.ctx);
@@ -636,6 +640,7 @@ test('claude new starts a fresh chat', async () => {
 
 test('model, effort, thinking, fast mode and output style apply to the open chat at once and to its next query', async () => {
 	const applied: Array<[string, unknown]> = [];
+	let answered = false;
 	let release!: () => void;
 	const gate = new Promise<void>(r => (release = r));
 	const s = await setupChat({
@@ -643,6 +648,7 @@ test('model, effort, thinking, fast mode and output style apply to the open chat
 			const done = turnDone(p);
 			p.controller.send('hi');
 			await done;
+			answered = true;
 			await gate;
 		},
 	});
@@ -665,7 +671,7 @@ test('model, effort, thinking, fast mode and output style apply to the open chat
 		onProps: p => s.props.push(p),
 	});
 	const running = chat!.run([], s.ctx);
-	await new Promise(r => setTimeout(r, 40));
+	await until('the first answer', () => answered);
 	const set = (k: string, v: string) => chat!.settings!.settings.find(x => x.key === k)!.set(v);
 	await set('chatModel', 'haiku');
 	await set('chatEffort', 'high');
@@ -705,10 +711,10 @@ test('a chat started in plan mode tells the SDK; saved "always" rules reach the 
 	const gate = new Promise<void>(r => (release = r));
 	const s2 = await setupChat({run: () => gate});
 	const running = s2.chat.run([], s2.ctx);
-	await new Promise(r => setTimeout(r, 20));
+	await until('the open chat', () => s2.props.length > 0);
 	const session = s2.props.at(-1)!.controller as unknown as {remember: (k: string) => void; hasApproved: (k: string) => boolean};
 	session.remember('npm test');
-	await new Promise(r => setTimeout(r, 30));
+	await until('the rule is saved', async () => (await readState(s2.dataDir).catch(() => undefined))?.allowedCommands);
 	assert.deepEqual((await readState(s2.dataDir)).allowedCommands, ['npm test']);
 	release();
 	await running;
@@ -719,7 +725,7 @@ test('a chat started in plan mode tells the SDK; saved "always" rules reach the 
 			throw new Error('unused');
 		}) as unknown as QueryFn,
 	});
-	await new Promise(r => setTimeout(r, 20));
+	await until('the rule row', () => claude2!.settings!.settings.some(x => x.key.startsWith('rule:')));
 	const tab = claude2!.settings!;
 	assert.equal(tab.title, 'Claude');
 	const rule = tab.settings.find(x => x.key.startsWith('rule:'))!;
@@ -836,12 +842,14 @@ test('auth use and auth auto refresh the pin watch of the open chat', async () =
 });
 
 test('claude tier pins the open chat, shows the pin, returns it to the router and is gone after close', async () => {
+	let answered = false;
 	let release!: () => void;
 	const gate = new Promise<void>(r => (release = r));
 	const s = await setupChat({run: async p => {
 		const done = turnDone(p);
 		p.controller.send('hi');
 		await done;
+		answered = true;
 		await gate;
 	}});
 	await writeFile(join(s.dataDir, 'state.json'), JSON.stringify({chatRouter: 'on', chatClassifier: 'off'}));
@@ -857,7 +865,7 @@ test('claude tier pins the open chat, shows the pin, returns it to the router an
 		onProps: p => s.props.push(p),
 	}) as [typeof s.chat, typeof s.chat];
 	const running = chat.run([], s.ctx);
-	await new Promise(r => setTimeout(r, 60));
+	await until('the first answer', () => answered);
 	const controller = s.props.at(-1)!.controller;
 	await claude.run(['tier', 'MAX'], s.ctx);
 	assert.deepEqual(controller.route, {outcome: 'pinned', main: 'max', pinned: 'max'});
