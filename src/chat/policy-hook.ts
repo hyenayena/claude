@@ -1,7 +1,7 @@
 import type {HookCallback, HookCallbackMatcher, HookEvent, HookJSONOutput} from '@anthropic-ai/claude-agent-sdk';
 import path from 'node:path';
 import {classifyEditTarget, createCanUseTool, globBase, inSharedTmp, PLANS_DIR, resolveReal, rulesFor, type Scope} from '../policy.js';
-import {entriesInside, INDEX_MAX_AGE_MS, rulesLists} from '../deps/rules.js';
+import {entriesInside, INDEX_MAX_AGE_MS, onlyReads, rulesLists} from '../deps/rules.js';
 import {agentDenial} from './agent-policy.js';
 import {addsPrivilegedFrontmatter, isDefinitionPath} from './definition-guard.js';
 import type {ProfileGuard} from './profile-guard.js';
@@ -65,6 +65,8 @@ export async function deniedReason(scope: Scope, tool: string, args: Record<stri
 }
 
 const allow: HookJSONOutput = {continue: true};
+
+const allowed: HookJSONOutput = {hookSpecificOutput: {hookEventName: 'PreToolUse', permissionDecision: 'allow'}};
 
 const denyWith = (reason: string): HookJSONOutput => ({
 	hookSpecificOutput: {hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason},
@@ -186,7 +188,16 @@ export function createPolicyHook(scope: Scope, configDir?: string, hookOpts: Pol
 					}
 				}
 				hookOpts.bashTracker?.begin(input.tool_use_id);
-				return rules.decision === 'ask' ? askWith(POLICY_ASK.rulesBash) : allow;
+				if (rules.decision === 'ask') return askWith(POLICY_ASK.rulesBash);
+				// Auto mode: a command that can only read, and only what Read may read without asking, needs no classifier.
+				if (input.permission_mode === 'auto' && typeof input.cwd === 'string') {
+					const mayRead = async (p: string): Promise<boolean> => {
+						const verdict = await readRules(scope, 'Read', {file_path: p});
+						return verdict.deny === undefined && verdict.ask !== true && (await readTool('Read', {file_path: p}, opts))?.behavior === 'allow';
+					};
+					if (await onlyReads(command, {cwd: input.cwd, mayRead}).catch(() => false)) return allowed;
+				}
+				return allow;
 			}
 			case 'Agent':
 			case 'Task': {

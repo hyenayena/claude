@@ -38,6 +38,7 @@ Denials hold as in every mode. `git push` is recognised by the command's text, s
 
 - **Switching:** a running query with `Query.setPermissionMode`, a new one gets it in its options. If the SDK rejects it (account, model or version without auto mode) the chat falls back to `default` and prints `This mode is unavailable: <reason>`.
 - **What the classifier knows:** the `autoMode` block (`src/chat/auto-mode.ts`) gives it yena's environment and allow rules at every spawn. The rules still apply under it.
+- **What skips the classifier:** a Bash command that can only read, and only files `Read` may read without asking (`onlyReads` of the rules module, from 0.2.3; the policy hook answers `allow`). Every other check of the hook comes first. Anything not fully understood goes to the classifier.
 - **What it does not limit:** Bash commands inside the container that the classifier approves.
 
 #### Deferred decisions

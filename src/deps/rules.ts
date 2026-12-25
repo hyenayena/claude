@@ -48,3 +48,9 @@ export const rulesLists: Api['rulesLists'] = (...a) => need().rulesLists(...a);
 export const rulesVerdict: Api['rulesVerdict'] = (...a) => need().rulesVerdict(...a);
 export const sharedDenied: Api['sharedDenied'] = (...a) => need().sharedDenied(...a);
 export const resetRulesCaches = (): void => api?.resetRulesCaches();
+
+/** False with a rules module older than 0.2.3: the usual check decides. */
+export const onlyReads = async (...a: Parameters<Api['onlyReads']>): Promise<boolean> => {
+	const m = need() as Partial<Api>;
+	return typeof m.onlyReads === 'function' && m.onlyReads(...a);
+};
