@@ -105,7 +105,7 @@ The assistant is **yena**; **Claude Code** is the engine it runs on.
 | `state.json` | Settings, the last session, saved "always" rules, notices already shown |
 | `auth.json` | The account order and the pin, no secrets |
 | `session-accounts.json` | Which subscription each session uses: account names and login emails, no secrets |
-| `module-skills/` | A local plugin with the modules' skills, rebuilt at load |
+| `module-skills/` | A local plugin with the modules' skills, brought up to date at load |
 
 **The links** are created when missing, at the start of a chat or ask and by `bin/claude` (`ensureMdLinks` in `src/config.ts`):
 

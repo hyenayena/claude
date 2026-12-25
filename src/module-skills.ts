@@ -1,4 +1,5 @@
-import {lstatSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
+import {randomBytes} from 'node:crypto';
+import {lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 
 export const MODULE_SKILLS_DIR = 'module-skills';
@@ -8,23 +9,61 @@ const NAME = /^[a-z0-9][a-z0-9._-]*$/;
 /** The plugin folder that carries the installed modules' skills (manifest "skill"), in claude's data dir. */
 export const moduleSkillsDir = (dataDir: string): string => path.join(dataDir, MODULE_SKILLS_DIR);
 
+const attempt = <T>(read: () => T): T | undefined => {
+	try {
+		return read();
+	} catch {
+		return undefined;
+	}
+};
+
+const TEMP = /^\.new-[0-9a-f]{12}$/;
+
+// Makes the folder if need be and takes out all but the named entries.
+function onlyIn(dir: string, keep: readonly string[]): void {
+	if (attempt(() => lstatSync(dir).isDirectory()) === false) rmSync(dir, {recursive: true, force: true});
+	mkdirSync(dir, {recursive: true, mode: 0o700});
+	for (const n of readdirSync(dir)) if (!keep.includes(n) && !TEMP.test(n)) rmSync(path.join(dir, n), {recursive: true, force: true});
+}
+
+// Puts an entry in place whole: made beside the folders and moved over what is there.
+function place(root: string, file: string, make: (temp: string) => void): void {
+	const temp = path.join(root, `.new-${randomBytes(6).toString('hex')}`);
+	try {
+		make(temp);
+		if (attempt(() => lstatSync(file).isDirectory())) rmSync(file, {recursive: true, force: true});
+		renameSync(temp, file);
+	} finally {
+		rmSync(temp, {force: true});
+	}
+}
+
 /**
- * Rebuilds the plugin: one link per module skill folder, `skills/<module>` -> the folder of its SKILL.md.
- * Returns the module names; nothing outside this folder is touched.
+ * Brings the plugin up to date: one link per module skill folder, `skills/<module>` -> the folder of its SKILL.md.
+ * Returns the module names; nothing outside this folder is touched. Several yena commands may start at once and open
+ * chats read the folder, so what is right already stays as it is and nothing is missing for a moment.
  */
 export function syncModuleSkills(dataDir: string, modules: readonly {name: string; skill?: string}[]): string[] {
 	const root = moduleSkillsDir(dataDir);
 	const skills = path.join(root, 'skills');
-	rmSync(root, {recursive: true, force: true});
 	const wanted = modules.filter(m => m.skill !== undefined && NAME.test(m.name) && path.basename(m.skill) === 'SKILL.md');
-	if (wanted.length === 0) return [];
-	mkdirSync(path.join(root, '.claude-plugin'), {recursive: true, mode: 0o700});
-	mkdirSync(skills, {recursive: true, mode: 0o700});
-	writeFileSync(path.join(root, '.claude-plugin', 'plugin.json'), JSON.stringify({name: MODULE_SKILLS_PLUGIN, description: "Skills of yena's installed modules", version: '1.0.0'}));
+	if (wanted.length === 0) {
+		rmSync(root, {recursive: true, force: true});
+		return [];
+	}
+	const about = path.join(root, '.claude-plugin');
+	onlyIn(root, ['.claude-plugin', 'skills']);
+	onlyIn(about, ['plugin.json']);
+	onlyIn(skills, wanted.map(m => m.name));
+	const manifest = path.join(about, 'plugin.json');
+	const text = JSON.stringify({name: MODULE_SKILLS_PLUGIN, description: "Skills of yena's installed modules", version: '1.0.0'});
+	if (attempt(() => readFileSync(manifest, 'utf8')) !== text) place(root, manifest, temp => writeFileSync(temp, text));
 	const names: string[] = [];
 	for (const m of wanted) {
+		const link = path.join(skills, m.name);
+		const target = path.dirname(m.skill as string);
 		try {
-			symlinkSync(path.dirname(m.skill as string), path.join(skills, m.name), 'dir');
+			if (attempt(() => readlinkSync(link)) !== target) place(root, link, temp => symlinkSync(target, temp, 'dir'));
 			names.push(m.name);
 		} catch {
 			// A module whose skill cannot be linked is left out.
