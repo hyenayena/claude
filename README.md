@@ -7,7 +7,7 @@ Claude Code for yena. This module is the chat provider `claude`: it runs the Cla
 | Category | `integration` |
 | Commands | `claude`; the chats are `chat …`, from the `chat` module |
 | Settings | the `Claude` tab |
-| Depends on | `core`, `chat`, `md`; optional `rules`, `account`, `project` |
+| Depends on | `core`, `chat`, `md`; optional `rules`, `account`, `project`, `phantom` |
 | Credentials | `anthropic-key` (write), through the `account` module |
 | Data | `<YENA_DATA>/claude`, see [Data](#data) |
 | Not exported | everything: logins, transcripts and caches, state |
@@ -18,7 +18,7 @@ Claude Code for yena. This module is the chat provider `claude`: it runs the Cla
 | Read | When you need |
 |---|---|
 | [docs/accounts.md](docs/accounts.md) | Logins, API keys, the order and the pin, one subscription per chat, Anthropic's rules on accounts |
-| [docs/chat.md](docs/chat.md) | How a chat runs: tools, subagents, limits, sessions, context costs, module chats |
+| [docs/chat.md](docs/chat.md) | How a chat runs: tools, subagents, limits, sessions, context costs, phantom comments, module chats |
 | [docs/permissions.md](docs/permissions.md) | What the model may read, write and run: modes, path policy, projects, rules files, `ask`, "always" |
 | [docs/sandbox.md](docs/sandbox.md) | The optional Bash sandbox |
 | [docs/router.md](docs/router.md) | The model router: tiers, the classifier, tiers in agent files |

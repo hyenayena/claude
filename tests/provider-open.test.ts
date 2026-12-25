@@ -595,9 +595,10 @@ test('without tuning the chat options keep the Claude Code defaults', async () =
 test('chat options carry the SDK permission mode and the policy hook', async () => {
 	const s = await setupChat({run: sendOnce});
 	await s.chat.run([], s.ctx);
-	const o = s.q.calls[0]!.options as {permissionMode?: string; hooks?: {PreToolUse?: unknown[]}};
+	const o = s.q.calls[0]!.options as {permissionMode?: string; hooks?: {PreToolUse?: Array<{matcher?: string}>}};
 	assert.equal(o.permissionMode, 'default');
-	assert.equal(o.hooks?.PreToolUse?.length, 1);
+	// The second one, of phantom comments, is there only with the phantom module installed.
+	assert.equal(o.hooks?.PreToolUse?.filter(h => h.matcher !== 'Edit|Write').length, 1);
 });
 
 test('the chat is named after the first message, then after the title Claude Code writes', async () => {
