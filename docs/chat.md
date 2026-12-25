@@ -74,6 +74,17 @@ All text shown (model output, tool arguments and results, errors, your own input
 - **`chat` and `ask`:** opening a chat closes the open one first. How many chats may work at once is in [background.md](background.md#who-may-work-at-once).
 - **`./yena kill` report.** A chat engine keeps one line in `$YENA_STATUS_DIR/<pid>` (the yena script sets it), which `./yena kill` prints for the processes it stops: `chat <id8>: idle`, `chat <id8>: working` or `chat <id8>: working, N subagents` (`new` before the session has an id). It is rewritten when the line changes (0600 in a 0700 folder, atomically) and removed when the chat closes; without the variable nothing is written (`src/chat/process-status.ts`).
 
+## Phantom comments
+
+With the optional `phantom` module (`src/deps/phantom.ts`), `src/chat/phantom-hook.ts` adds hooks beside the policy hook. Only in a chat with tools: not in `ask`, not in a chat profile.
+
+- **Read** shows the notes of the lines it returns, each on its own row over its line. The rows are separated by a bare `\r`, so the line numbers stay those of the file.
+- **Edit and Write** lose the rows marked with 👻 before anything is asked or written; the notes are saved after the file was written. The hook returns `updatedInput` and never a `permissionDecision`: an `allow` there would skip the prompt.
+- **An edit with only a note in it** is not run, since Claude Code refuses an edit that changes nothing. The note is saved and the answer says so.
+- **An `old_string` with a phantom row** fails in Claude Code before any hook; `PostToolBatch` then tells the model to leave the row out.
+- **Bash** writes to the disk directly, so a command with the mark gets a hint.
+- **Files under `.claude`** take none.
+
 ## Module chats
 
 The provider sets `profiles: true`: a module (clan) opens the user's chat with a chat profile (`src/chat/profile-guard.ts`, `src/chat/engine.ts`, `buildChatOptions` in `src/config.ts`).

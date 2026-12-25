@@ -505,8 +505,9 @@ export function buildChatOptions(p: {
 	profile?: ChatProfile;
 	rulesDenyRead?: string[];
 	autoMode?: AutoMode;
+	phantomHint?: string;
 }): Options {
-	const {canUseTool, tuning, consoleServer, sandbox, scratch, profile, rulesDenyRead, autoMode, ...rest} = p;
+	const {canUseTool, tuning, consoleServer, sandbox, scratch, profile, rulesDenyRead, autoMode, phantomHint, ...rest} = p;
 	const {maxTurns: _askLimit, ...base} = buildOptions(rest);
 	const full = base.env ?? {};
 	const keep = p.cred.passthrough ? ['CLAUDE_CODE_OAUTH_TOKEN'] : Object.keys(full).filter(k => full[k] === p.cred.value && p.cred.value !== '');
@@ -517,7 +518,7 @@ export function buildChatOptions(p: {
 			systemPrompt: {
 				type: 'preset',
 				preset: 'claude_code',
-				append: profile ? profile.appendSystemPrompt : buildChatHint(p.paths, scratch) + soulSection(p.paths),
+				append: profile ? profile.appendSystemPrompt : buildChatHint(p.paths, scratch) + (phantomHint === undefined ? '' : ` ${phantomHint}`) + soulSection(p.paths),
 			},
 			settings: {
 				...buildChatSettings(p.paths, rulesDenyRead ?? []),

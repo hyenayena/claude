@@ -20,6 +20,8 @@ import {createChatCanUseTool} from './permission-bridge.js';
 import {createDeferred} from './deferred.js';
 import {sdkPermissionMode} from './permission.js';
 import {policyHooks} from './policy-hook.js';
+import {joinHooks, phantomHooks} from './phantom-hook.js';
+import {loadPhantom} from '../deps/phantom.js';
 import {buildPreview} from './preview.js';
 import {makeReveal} from '../deps/chat.js';
 import {bashHighlights} from './risk.js';
@@ -201,6 +203,7 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 		log.warn('rules module missing: tools off');
 		io.warn(`Note: ${NO_RULES_NOTICE}`);
 	}
+	const phantom = toolsOn && !profile ? await loadPhantom(dataDir, log) : undefined;
 	// The sandbox is opt-in (the chatSandbox setting); once on, Bash never runs without it.
 	const sandboxOn = toolsOn && state.chatSandbox === 'on';
 	const problem = sandboxOn ? (deps.sandboxProblem ?? sandboxProblem)(env.PATH) : undefined;
@@ -439,6 +442,7 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 				...(profile && {profile}),
 				env: buildEnv(env, paths, cred, shellRoot, scratch?.dir),
 				...(scratch && {scratch: scratch.dir}),
+				...(phantom && {phantomHint: phantom.hint}),
 				...(box && {sandbox: box}),
 				rulesDenyRead: rulesNow?.denyRead ?? [],
 				autoMode: buildAutoMode({
@@ -479,7 +483,7 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 			includePartialMessages: true,
 			...(firstSpawn() && {...(fork && {forkSession: true}), ...(resumeAt && {resumeSessionAt: resumeAt})}),
 			permissionMode: sdkPermissionMode(prompter.mode),
-			hooks: policyHooks(scope, paths.configDir, {
+			hooks: joinHooks(policyHooks(scope, paths.configDir, {
 
 				bashTracker: leftovers,
 				...(box && {beforeBash: () => sandbox.refresh(), procHidden: true, sandboxed: true}),
@@ -496,7 +500,7 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 									log,
 								}),
 						}),
-			}),
+			}), phantom ? phantomHooks(phantom, scope, log) : {}),
 			...(agentDefs && Object.keys(agentDefs).length > 0 && {agents: agentDefs}),
 			};
 			return toolsOn ? options : withoutTools(options);
