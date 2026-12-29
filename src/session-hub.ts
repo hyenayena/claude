@@ -4,6 +4,7 @@ import type {LivePatch} from './chat-prefs.js';
 import {clockTime} from './clock-time.js';
 import {isSubscription, vaultOf, type CredentialOpts} from './credentials.js';
 import {errClass} from './log.js';
+import {MAX_OPEN, MAX_WORKING, TOO_MANY_OPEN, TOO_MANY_WORKING} from './deps/connector.js';
 import {runnerSocketPath} from './runner/spawn.js';
 import {makeScrub, type ChatSession, type Tier} from './deps/chat.js';
 import {loadRetiredCredentials} from './deps/account.js';
@@ -16,9 +17,6 @@ import type {createStore} from './store.js';
 import type {CredentialInfo} from './types.js';
 
 const SUBSCRIPTION_NOTICE_VERSION = 2;
-/** Chats of this process working at once, and open at once (the service holds several; the user chose four working). */
-export const MAX_WORKING = 4;
-export const MAX_OPEN = 8;
 const SUBSCRIPTION_NOTICE =
 	"Notice: you are using your own Claude subscription through Claude Code's own sign-in (or CLAUDE_CODE_OAUTH_TOKEN from your environment). Anthropic allows this for ordinary, individual use of Claude Code and the Agent SDK by the plan's purchaser; yena does not store or pass on Claude.ai credentials and does not switch accounts at a usage limit. Use only accounts that are your own (Anthropic's Consumer Terms do not allow sharing accounts). Do not share this setup or run it for others; see README \"Policy caveat\". API keys are recommended for everyone and for anything else (\"claude auth add\" or ANTHROPIC_API_KEY).";
 
@@ -188,7 +186,7 @@ export const createSessionHub = (
 						},
 						stop: async () => {
 							if (kind === 'ask') return hub.askAbort?.();
-							await hub.openSession?.interrupt().catch(() => {});
+							await hub.openSession?.interrupt().catch((err: unknown) => void log.warn('chat not interrupted', {err}));
 							// Closing the session ends the chat view, which watches for it.
 							hub.openSession?.close();
 						},
@@ -226,14 +224,14 @@ export const createSessionHub = (
 			const got = hub.tryAcquire('ask');
 			if (got.ok) return got.release;
 			const dir = hub.sessionsDir();
-			const status = dir && got.holder ? await queryStatus(dir, 500).catch(() => undefined) : undefined;
+			const status = dir && got.holder ? await queryStatus(dir, 500).catch((err: unknown) => void log.warn('session status not answered', {err})) : undefined;
 			const title = status?.title ? makeScrub(s => s)(status.title).slice(0, 80) : '';
 			throw new Error(title ? `A session is running (${title}). Wait for it or run "chat stop".` : hub.busyMessage(got.holder));
 		},
 
 		routeChat: req => {
 			if (hub.askRunning) throw new Error('An ask is already running');
-			if (chatsOpen >= MAX_OPEN) throw new Error(`${MAX_OPEN} chats are open here, the most at once; end one first`);
+			if (chatsOpen >= MAX_OPEN) throw new Error(TOO_MANY_OPEN);
 			const dir = hub.sessionsDir();
 			if (dir) {
 				let seen: ReturnType<typeof readHolder> = {};
@@ -268,7 +266,7 @@ export const createSessionHub = (
 				},
 				acquire() {
 					if (held) return;
-					if (turns.size >= MAX_WORKING) throw new Error(`${MAX_WORKING} chats are working right now, the most at once. Your message stays in the input; send it when one of them is done.`);
+					if (turns.size >= MAX_WORKING) throw new Error(TOO_MANY_WORKING);
 					if (turns.size === 0) {
 						const lock = createTurnLock({
 							dir: hub.sessionsDir(),
@@ -293,7 +291,7 @@ export const createSessionHub = (
 								};
 							},
 							stop: async () => {
-								await Promise.all(workingSessions().map(s => s.interrupt().catch(() => {})));
+								await Promise.all(workingSessions().map(s => s.interrupt().catch((err: unknown) => void log.warn('chat not interrupted', {err}))));
 							},
 							busy: hub.turnBusy,
 							log,
@@ -327,7 +325,7 @@ export const createSessionHub = (
 			}
 			const h = seen.holder;
 			if (!h) return seen.unknown ? {free: false} : {free: true};
-			const status = await queryStatus(dir, 500).catch(() => undefined);
+			const status = await queryStatus(dir, 500).catch((err: unknown) => void log.warn('session status not answered', {err}));
 			const title = status?.title ?? (h.sessionId ? `${h.kind} ${h.sessionId.slice(0, 8)}` : h.kind);
 			return {free: false, title: makeScrub(s => s)(title).slice(0, 80)};
 		},

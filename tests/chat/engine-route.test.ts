@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import {test} from 'node:test';
 import type {HookCallback, Options, SDKMessage, SDKUserMessage} from '@anthropic-ai/claude-agent-sdk';
 import {createChatEngine} from '../../src/chat/engine.js';
-import type {ChatEvent} from '../../src/deps/chat.js';
+import {onUsage, setUsageGate, type ChatEvent, type UsageNote} from '../../src/deps/chat.js';
 import {storeSecret, type CredentialOpts} from '../../src/credentials.js';
 import type {ChatQueryFn, ClaudeState} from '../../src/types.js';
 import {hostVault} from '../../src/vault.js';
@@ -190,7 +190,11 @@ test('no tier-syntax agents and the router off: no agents option at all', async 
 
 test('router on: fixed-tier agents become definitions, the classifier rates and the model is set before the push', async () => {
 	const s = await setup({chatRouter: 'on', tierStrongModel: 'opus', tierStrongEffort: 'high'}, {'fixed.md': 'name: fixed\ndescription: d\nmodel: light'});
+	const notes: UsageNote[] = [];
+	const off = onUsage(n => notes.push(n));
 	await s.turn('design the cache layer');
+	off();
+	assert.deepEqual(notes.map(n => [n.provider, n.purpose, n.input, n.output]), [['claude', 'router', 50, 5]]);
 	const q = s.chats[0]!;
 	assert.deepEqual(Object.keys(q.options.agents ?? {}), ['fixed']);
 	assert.equal(q.options.agents!.fixed!.model, 'haiku');
@@ -238,6 +242,18 @@ test('classifier off: no rating, the main chat routed only when pinned, ranged a
 	s.engine.setTier('auto');
 	await s.turn('three');
 	assert.ok(s.chats[0]!.order.includes('model:claude-configured'), 'back to the configured model');
+});
+
+test('the extra call can be switched off from outside: no rating, the message goes all the same', async () => {
+	const off = setUsageGate(what => (what === 'router' ? 'off' : undefined));
+	try {
+		const s = await setup({chatRouter: 'on'});
+		await s.turn('design the cache layer');
+		assert.equal(s.classified.length, 0);
+		assert.deepEqual(s.chats[0]!.order, ['push:design the cache layer']);
+	} finally {
+		off();
+	}
 });
 
 test('a pin skips the classifier while it is on', async () => {

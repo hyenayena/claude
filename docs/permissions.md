@@ -7,7 +7,7 @@ What the model may read, write and run in the chat and in `ask`. Back to the [RE
 1. **Rules and path policy** hold in every mode: some paths are closed, whatever anyone approves.
 2. **The permission mode** decides what asks and what runs.
 3. **Saved "always" answers** skip a question you have answered before. They never skip layer 1.
-4. **The [Bash sandbox](sandbox.md)**, optional, enforces the closed paths for shell commands.
+4. **The [Bash sandbox](sandbox.md)**, on by default, enforces the closed paths for shell commands.
 
 ## Permission modes
 
@@ -28,7 +28,7 @@ What the model may read, write and run in the chat and in `ask`. Back to the [RE
 For work without a question at every new command. What still asks:
 
 - `git push`, publishing a package or an image, `gh` and `glab` (`src/chat/outward.ts`);
-- a new network address: the prompt names the host, "always" keeps it. The other modes refuse such an address;
+- a new network address: the prompt names the host, "always" keeps it. In the other modes the approved command may reach any host;
 - a command that names `CLAUDE.md` or `.claude`, and any path a rules file asks about;
 - what Claude Code itself marks as needing you.
 
@@ -62,8 +62,6 @@ Deny rules still refuse. The other modes ask as before.
 | `WebFetch` | For every host in default mode, until "Yes, always for <host>". The prompt shows the URL and warns that it leaves the container. In auto mode the classifier decides |
 | MCP tools | Always, unless allowed by "always"; in auto mode the classifier decides first. The prompt shows the tool and its JSON arguments |
 | Console tools | See [console-tools.md](console-tools.md#what-may-run) |
-
-**`grep` and `rg` through Bash** (`src/chat/bash-bounds.ts`): a recursive `grep` (`-r`, `-R`, `--recursive`) or an `rg` is denied with a hint to the Grep tool when it has no limit (`-l`, `-c`, `-q`, `-m`, `--count`, `--files`…), no later stage such as `head`, `wc` or `sort`, and is not redirected to a file, unless the rules already ask for it.
 
 **When a yena check refuses a call** the model finishes the task another way, and hands you only what needs you: a rules change, a restart, a login.
 
@@ -129,7 +127,7 @@ With the `project` module, the chat and `ask` read the projects in `/workplace` 
 
 - **Its data dir:** the chat settings deny `Edit` in `<YENA_DATA>/project/`, and the hook refuses a Bash command naming it.
 - `/workplace` and `/stage` are added as working directories when they exist at spawn.
-- Code: `src/deps/project.ts` loads the module's public entry at runtime (`withProjects` in `src/config.ts`) and keeps structural copies of its types.
+- Code: the connector's `deps/project.ts` loads the module's public entry at runtime, for every model; `withProjects` in `src/config.ts` applies it.
 
 ## Account secrets
 
@@ -137,7 +135,7 @@ With the `account` module (`src/deps/account.ts`), the paths its `deniedPathsFor
 
 - The hook refuses a Bash command naming the account data dir, or the `account/secrets` and `account/keys` tails (a heuristic, bypassable by globbing).
 - An installed account module that fails to load stops the chat and `ask` with an error, instead of running unguarded.
-- **ssh-agent:** the hook refuses a Bash command that names the agent socket yena was started with (or its folder), `SSH_AUTH_SOCK` or `ssh-add`, because a forwarded agent signs with the host user's own keys. yena's `compose.yaml` no longer forwards one; the check stays in case it comes back. Git in yena repositories uses the account keys.
+- **ssh-agent:** the sandbox hides the socket; without the sandbox the hook refuses a Bash command that names the agent socket yena was started with (or its folder), `SSH_AUTH_SOCK` or `ssh-add`, because a forwarded agent signs with the host user's own keys. yena's `compose.yaml` no longer forwards one; the check stays in case it comes back. Git in yena repositories uses the account keys.
 
 ## Rules files
 
@@ -164,7 +162,7 @@ With the `account` module (`src/deps/account.ts`), the paths its `deniedPathsFor
 
 ## Text checks on Bash commands
 
-The hook's checks for auth files, account secrets, the host state, project data, process environments and ssh-agent match the command text. They therefore also refuse a command that only mentions a name: a heredoc writing a test, a grep or sed pattern.
+Only with the [sandbox](sandbox.md) off. In it these places are hidden from every command, so its text is not judged. Without it the hook's checks for auth files, account secrets, the host state, project data, process environments and ssh-agent match the command text. They therefore also refuse a command that only mentions a name: a heredoc writing a test, a grep or sed pattern.
 
 Their messages end with `BASH_TEXT_NOTE`: write such files with Edit or Write and search with Grep, which check the real path.
 

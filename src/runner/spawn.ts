@@ -3,8 +3,8 @@ import {realpathSync} from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import type {Logger} from '../../../../src/api.js';
-import {currentTimeZone} from '../kit.js';
-import {noopLog} from '../log.js';
+import {currentTimeZone} from '../deps/core.js';
+import {moduleNodeArgs, noopLog} from '../deps/host.js';
 import {RUNNER_ENTRY_TAIL} from '../sessions/stop.js';
 
 export const RUNNER_SOCKET = 'runner.sock';
@@ -53,7 +53,7 @@ export async function spawnRunner(opts: SpawnRunnerOptions): Promise<{socketPath
 		log.warn('runner spawn failed', {reason: 'entry'});
 		throw new Error(START_ERROR);
 	}
-	const child = spawn(process.execPath, ['--import', 'tsx', entry], {
+	const child = spawn(process.execPath, [...moduleNodeArgs(), entry], {
 		cwd: process.cwd(),
 		detached: true,
 		stdio: 'ignore',
@@ -74,6 +74,7 @@ export async function spawnRunner(opts: SpawnRunnerOptions): Promise<{socketPath
 			try {
 				process.kill(child.pid, 'SIGKILL');
 			} catch {
+				// quiet: it is gone already
 			}
 		}
 		log.warn('runner spawn failed', {reason});

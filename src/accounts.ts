@@ -1,6 +1,7 @@
 import path from 'node:path';
-import {isRecord, readJson, writeAtomic} from './login-slot.js';
+import {isRecord, readJson} from './login-slot.js';
 import type {ClaudeVault, CredentialBundle, VaultEntry} from './vault.js';
+import {writeFileAtomicSync} from './deps/host.js';
 
 export type AccountKind = 'api-key' | 'oauth';
 export type AccountType = 'key' | 'login' | 'env';
@@ -76,7 +77,7 @@ export function readAuth(dataDir: string): AuthState {
 	return out;
 }
 
-export const writeAuth = (dataDir: string, f: AuthState): void => writeAtomic(authFile(dataDir), JSON.stringify(f, null, '\t') + '\n');
+export const writeAuth = (dataDir: string, f: AuthState): void => writeFileAtomicSync(authFile(dataDir), JSON.stringify(f, null, '\t') + '\n');
 
 export const storedEntries = (bundle: CredentialBundle): readonly VaultEntry[] => (bundle.status === 'ok' ? bundle.entries : []);
 

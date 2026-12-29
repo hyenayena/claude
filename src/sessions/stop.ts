@@ -1,5 +1,5 @@
 import type {Logger} from '../../../../src/api.js';
-import {noopLog} from '../log.js';
+import {noopLog} from '../deps/host.js';
 import {readHolder, type LockInfo} from './lock.js';
 import {pidAlive, procCmdline, procStart} from './proc.js';
 import {requestStop} from './control.js';
@@ -44,7 +44,8 @@ export async function stopHolder(dir: string, holder: LockInfo, deps: StopDeps =
 	try {
 		await (deps.stopRequest ?? ((d: string) => requestStop(d)))(dir);
 		asked = true;
-	} catch {
+	} catch (err) {
+		log.warn('session did not take the stop request', {err});
 	}
 	if (asked && (await waitFor(deps.socketWaitMs ?? 5000))) {
 		log.info('session stop', {where: holder.where, via: 'socket', ok: true});
@@ -71,12 +72,14 @@ export async function stopHolder(dir: string, holder: LockInfo, deps: StopDeps =
 	try {
 		kill(holder.pid, 'SIGTERM');
 	} catch {
+		// quiet: it is gone already
 	}
 	let ok = await waitFor(deps.termWaitMs ?? 3000);
 	if (!ok && isRunner()) {
 		try {
 			kill(holder.pid, 'SIGKILL');
 		} catch {
+			// quiet: it is gone already
 		}
 		ok = await waitFor(1000);
 	}

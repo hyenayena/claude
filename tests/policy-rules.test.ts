@@ -3,7 +3,7 @@ import {mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {after, beforeEach, describe, it} from 'node:test';
-import type {ProjectAccess, ProjectAccessReader} from '../src/deps/project.js';
+import type {ProjectAccess, ProjectAccessReader} from '../src/deps/connector.js';
 import {
 	buildAskSettings,
 	buildChatSettings,

@@ -3,18 +3,22 @@ import {chmod, mkdir, mkdtemp, readdir, readFile, stat, writeFile} from 'node:fs
 import {tmpdir} from 'node:os';
 import {dirname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {test} from 'node:test';
+import {after, test} from 'node:test';
 import type {CommandContext, StyledBlock, StyledSpan} from '../../../src/api.js';
 import {storeSecret} from '../src/credentials.js';
 import {hostVault} from '../src/vault.js';
 import {fakeCredentials, type FakeCredentials} from './helpers/fake-credentials.js';
 import {createClaudeCommand, createClaudeCommands, type ClaudeDeps} from '../src/commands.js';
 import {shimClaude} from './helpers/claude-shim.js';
-import {checkCommandDocs} from '../src/kit.js';
+import {checkCommandDocs} from '../src/deps/core.js';
 import type {LoginStatus} from '../src/claude-login.js';
 import type {QueryFn} from '../src/types.js';
 import {TurnFailure} from '../src/session.js';
 import {makeFakeLog, serialized} from './helpers/fake-log.js';
+
+// The timers under test do not keep the process alive, so the file does.
+const alive = setInterval(() => undefined, 1000);
+after(() => clearInterval(alive));
 
 const KEY = 'sk-ant-api03-TESTVALUE0123456789abcdef';
 const KEY2 = 'sk-ant-api03-SECONDVALUE0123456789abcdef';
@@ -183,7 +187,7 @@ test('timeout aborts the turn and closes the query', async () => {
 			release();
 		},
 	})) as unknown as QueryFn;
-	const {command, ctx} = await setup({loadQuery: async () => hang, timeoutMs: 30});
+	const {command, ctx} = await setup({loadQuery: async () => hang, timeoutMs: 500});
 	await assert.rejects(async () => command.run(['ask', 'x'], ctx), /Request timed out after/);
 	assert.ok(closeCalled);
 });

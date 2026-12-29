@@ -7,7 +7,7 @@ Claude Code for yena. This module is the chat provider `claude`: it runs the Cla
 | Category | `integration` |
 | Commands | `claude`; the chats are `chat …`, from the `chat` module |
 | Settings | the `Claude` tab |
-| Depends on | `core`, `chat`, `md`; optional `rules`, `account`, `project`, `phantom` |
+| Depends on | [`connector`](../connector/README.md), `core`, `chat`, `md`; optional `rules`, `account`, `phantom` |
 | Credentials | `anthropic-key` (write), through the `account` module |
 | Data | `<YENA_DATA>/claude`, see [Data](#data) |
 | Not exported | everything: logins, transcripts and caches, state |
@@ -20,7 +20,7 @@ Claude Code for yena. This module is the chat provider `claude`: it runs the Cla
 | [docs/accounts.md](docs/accounts.md) | Logins, API keys, the order and the pin, one subscription per chat, Anthropic's rules on accounts |
 | [docs/chat.md](docs/chat.md) | How a chat runs: tools, subagents, limits, sessions, context costs, phantom comments, module chats |
 | [docs/permissions.md](docs/permissions.md) | What the model may read, write and run: modes, path policy, projects, rules files, `ask`, "always" |
-| [docs/sandbox.md](docs/sandbox.md) | The optional Bash sandbox |
+| [docs/sandbox.md](docs/sandbox.md) | The Bash sandbox, on by default |
 | [docs/router.md](docs/router.md) | The model router: tiers, the classifier, tiers in agent files |
 | [docs/background.md](docs/background.md) | Chats that keep working after yena closes: the runner, locks, protocol |
 | [docs/console-tools.md](docs/console-tools.md) | How the model runs yena console commands |
@@ -65,7 +65,7 @@ Runs `<module>/bin/claude` through `ctx.suspend`, without a shell.
 
 - **Limits:** core splits the line into words again, so `./yena claude code -p "a b"` becomes `-p a b`; 4096 characters, no control characters. To avoid that pipe the prompt, or run `modules/claude/bin/claude` inside `./yena sh`.
 - **Errors:** `"claude code" needs an interface that can hand over the terminal`, `Run modules/claude/bin/install.` (the wrapper is missing), `Claude Code exited with status N` (exit 1 from the terminal; in the UI it waits for Enter first).
-- **The first run** may update Claude Code (about 12 s).
+- **The first run** may install the Claude Code version this module names (about 12 s).
 - **Credentials:** `bin/claude` reads no credential files. It uses the environment variables or the Claude Code login; stored keys are not picked up there.
 
 ### `claude usage`

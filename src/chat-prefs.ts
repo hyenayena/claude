@@ -175,8 +175,8 @@ const HOOK_OPTIONS: SettingOption[] = [
 	{value: 'on', label: 'On', description: 'hooks from settings files run (yena\'s path policy stays)'},
 ];
 const SANDBOX_OPTIONS: SettingOption[] = [
-	{value: '', label: 'Off', description: 'Bash runs directly, through the prompts and the policy hook'},
-	{value: 'on', label: 'On', description: 'Bash runs in bubblewrap; with no working sandbox Bash is off'},
+	{value: '', label: 'On', description: 'Bash runs in bubblewrap; with no working sandbox Bash is off'},
+	{value: 'off', label: 'Off', description: 'Bash runs directly: it can reach yena\'s secrets and act as you'},
 ];
 const COMPACT_OPTIONS: SettingOption[] = [
 	{value: '', label: `${COMPACT_AT_DEFAULT / 1000}k`, description: 'default'},
@@ -321,10 +321,10 @@ export function chatSettings(
 		{
 			key: 'chatSandbox',
 			label: 'Bash sandbox',
-			description: 'Runs Bash in bubblewrap: writes only to trusted places, no secrets, a short network allowlist',
+			description: 'Runs Bash in bubblewrap: writes only to trusted places, no secrets and no way to yena\'s service',
 			newChatsOnly: true,
 			options: SANDBOX_OPTIONS,
-			parse: v => fromOptions<'on'>(SANDBOX_OPTIONS, v),
+			parse: v => fromOptions<'off'>(SANDBOX_OPTIONS, v),
 			show: s => s.chatSandbox ?? '',
 		},
 		{

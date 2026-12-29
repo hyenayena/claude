@@ -31,8 +31,6 @@ export const rulesKitForTests = (): Api => {
 	return loaded;
 };
 
-export const NO_RULES_NOTICE = 'The rules module is not installed, so this chat has no tools: it only talks (install it: mod install rules).';
-
 // Reached only when tools run, which they never do without the module: an error, never an empty answer.
 const need = (): Api => {
 	if (api === undefined) throw new Error('The rules module is not installed: no tool may run');

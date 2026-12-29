@@ -4,7 +4,7 @@ import {lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSy
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {after, test} from 'node:test';
-import {moduleSkillNames, moduleSkillsDir, syncModuleSkills} from '../src/module-skills.js';
+import {moduleSkillNames, setSkilledModules, moduleSkillsDir, syncModuleSkills} from '../src/module-skills.js';
 import {yenaSkills} from '../src/config.js';
 
 const root = mkdtempSync(path.join(tmpdir(), 'claude-module-skills-'));
@@ -15,7 +15,7 @@ test('module skills become the yena-modules plugin and join the chat skill list'
 	const doer = path.join(root, 'modules', 'doer');
 	mkdirSync(doer, {recursive: true});
 	writeFileSync(path.join(doer, 'SKILL.md'), '---\nname: doer\ndescription: d\n---\n');
-	const linked = syncModuleSkills(data, [{name: 'doer', skill: path.join(doer, 'SKILL.md')}, {name: 'core'}, {name: 'Bad Name', skill: '/x/SKILL.md'}]);
+	const linked = syncModuleSkills(data, [{skills: [{name: 'doer', file: path.join(doer, 'SKILL.md')}]}, {}, {skills: [{name: 'Bad Name', file: '/x/SKILL.md'}]}]);
 	assert.deepEqual(linked, ['doer']);
 	assert.deepEqual(moduleSkillNames(data), ['yena-modules:doer']);
 	assert.equal(JSON.parse(readFileSync(path.join(moduleSkillsDir(data), '.claude-plugin', 'plugin.json'), 'utf8')).name, 'yena-modules');
@@ -25,12 +25,12 @@ test('module skills become the yena-modules plugin and join the chat skill list'
 	assert.deepEqual(moduleSkillNames(data), [], 'a resync drops skills of removed modules');
 });
 
-const moduleList = (names: string[], base = 'modules'): {name: string; skill: string}[] =>
+const moduleList = (names: string[], base = 'modules'): {skills: {name: string; file: string}[]}[] =>
 	names.map(name => {
 		const dir = path.join(root, base, name);
 		mkdirSync(dir, {recursive: true});
 		writeFileSync(path.join(dir, 'SKILL.md'), name);
-		return {name, skill: path.join(dir, 'SKILL.md')};
+		return {skills: [{name, file: path.join(dir, 'SKILL.md')}]};
 	});
 
 test('a resync leaves what is right and mends the rest', () => {
@@ -48,7 +48,7 @@ test('a resync leaves what is right and mends the rest', () => {
 	assert.deepEqual(syncModuleSkills(data, [...moduleList(['a', 'b']), ...moved]), ['a', 'b', 'c']);
 	assert.equal(lstatSync(at('skills', 'a')).ino, before);
 	assert.equal(readFileSync(at('skills', 'b', 'SKILL.md'), 'utf8'), 'b');
-	assert.equal(readlinkSync(at('skills', 'c')), path.dirname(moved[0]!.skill));
+	assert.equal(readlinkSync(at('skills', 'c')), path.dirname(moved[0]!.skills[0]!.file));
 	assert.deepEqual(readdirSync(dir).sort(), ['.claude-plugin', 'skills']);
 	assert.deepEqual(readdirSync(at('skills')).sort(), ['a', 'b', 'c']);
 	assert.equal(JSON.parse(readFileSync(at('.claude-plugin', 'plugin.json'), 'utf8')).name, 'yena-modules');
@@ -72,4 +72,19 @@ for (let i = 0; i < 100; i++) {
 		child.on('close', status => resolve(status === 0 ? '' : err.slice(-500) || String(status)));
 	}));
 	assert.deepEqual(await Promise.all(runs), ['', '', '', '']);
+});
+
+test('a module installed while claude runs has its skills in the next chat, one removed loses them', () => {
+	const data = path.join(root, 'live');
+	let modules = moduleList(['a']);
+	setSkilledModules(() => modules);
+	try {
+		assert.deepEqual(moduleSkillNames(data), ['yena-modules:a']);
+		modules = moduleList(['a', 'b']);
+		assert.deepEqual(moduleSkillNames(data), ['yena-modules:a', 'yena-modules:b']);
+		modules = [];
+		assert.deepEqual(moduleSkillNames(data), []);
+	} finally {
+		setSkilledModules(undefined);
+	}
 });

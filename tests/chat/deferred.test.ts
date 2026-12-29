@@ -10,7 +10,7 @@ import {createDeferred, DEFERRED_FULL_MESSAGE, DEFERRED_MAX, deferKey, RESOLVE_D
 import {createChatCanUseTool} from '../../src/chat/permission-bridge.js';
 import type {PermissionPrompter} from '../../src/chat/permission.js';
 import type {AuditEntry, ChatMode, PermissionDecision, PermissionRequest} from '../../src/deps/chat.js';
-import {noopLog} from '../../src/log.js';
+import {noopLog} from '../../src/deps/host.js';
 import {buildScope} from '../../src/policy.js';
 
 const tmp = realpathSync(mkdtempSync(path.join(tmpdir(), 'claude-deferred-')));

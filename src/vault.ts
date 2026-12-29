@@ -3,7 +3,8 @@ import {inspect} from 'node:util';
 import type {CredentialAccount, Credentials, Logger} from '../../../src/api.js';
 import {type Account, type AccountKind, ACCOUNT_NAME_RE, checkAccountName, freeNames, RESERVED, secretType} from './accounts.js';
 import {registerLogValues} from './credentials.js';
-import {errClass, noopLog} from './log.js';
+import {noopLog} from './deps/host.js';
+import {errClass} from './log.js';
 
 export type VaultStatus = 'ok' | 'no-provider' | 'no-grant' | 'old-host' | 'error';
 export type EntryType = 'key';
@@ -103,6 +104,7 @@ function entryOf(a: CredentialAccount, type: EntryType, raw: string | undefined)
 export async function createCredential(
 	creds: Credentials,
 	p: {base: string; explicit: boolean; taken: ReadonlySet<string>; type: EntryType; fields?: Record<string, string>; value: string},
+	log: Logger = noopLog,
 ): Promise<string> {
 	const names = p.explicit ? [p.base] : freeNames(p.base, p.taken, 10);
 	let first: unknown;
@@ -117,7 +119,7 @@ export async function createCredential(
 		try {
 			await creds.write(name, FIELD_OF[p.type], p.value);
 		} catch (err) {
-			await creds.remove(name).catch(() => undefined);
+			await creds.remove(name).catch((err: unknown) => void log.warn('unfinished account not removed', {err}));
 			throw err;
 		}
 		return name;
@@ -165,7 +167,8 @@ export function hostVault(creds: Credentials | undefined, log: Logger = noopLog)
 			for (const cb of [...listeners]) {
 				try {
 					cb(next);
-				} catch {
+				} catch (err) {
+					log.warn('account listener failed', {err});
 				}
 			}
 		}
@@ -174,6 +177,7 @@ export function hostVault(creds: Credentials | undefined, log: Logger = noopLog)
 
 	const load = (): Promise<CredentialBundle> => {
 		const run = queue.then(refresh, refresh);
+		// quiet: the caller gets the error
 		queue = run.catch(() => undefined);
 		return run;
 	};
@@ -211,7 +215,7 @@ export function hostVault(creds: Credentials | undefined, log: Logger = noopLog)
 					taken: new Set(bundle.entries.map(e => e.name)),
 					type,
 					value,
-				});
+				}, log);
 			}
 			await load();
 			return {name, type, kind: 'api-key'};
@@ -242,7 +246,8 @@ export function bundleVault(log: Logger = noopLog, waitMs = LOAD_WAIT_MS): Runne
 			for (const cb of [...listeners]) {
 				try {
 					cb(bundle);
-				} catch {
+				} catch (err) {
+					log.warn('account listener failed', {err});
 				}
 			}
 		},

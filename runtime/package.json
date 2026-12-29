@@ -1,0 +1,8 @@
+{
+	"name": "claude-runtime",
+	"private": true,
+	"description": "The Claude Code that bin/install puts in .runtime/: this version, with the hashes in package-lock.json",
+	"dependencies": {
+		"@anthropic-ai/claude-code": "2.1.358"
+	}
+}

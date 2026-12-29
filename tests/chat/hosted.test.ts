@@ -5,7 +5,7 @@ import path from 'node:path';
 import {test} from 'node:test';
 import {hostCall, hostedExtras, readLivePatch} from '../../src/chat/hosted.js';
 import type {ChatEvent, ChatSession} from '../../src/deps/chat.js';
-import {noopLog} from '../../src/log.js';
+import {noopLog} from '../../src/deps/host.js';
 import type {SessionHub} from '../../src/session-hub.js';
 
 const fakeHub = () =>

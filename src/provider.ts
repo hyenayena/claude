@@ -19,8 +19,8 @@ import {bindSession, sessionSubscription} from './session-accounts.js';
 import {runTurn, TurnFailure} from './session.js';
 import {clip, errClass} from './log.js';
 import {buildScope} from './policy.js';
-import {INDEX_MAX_AGE_MS, NO_RULES_NOTICE, rulesInstalled, rulesLists} from './deps/rules.js';
-import {isModelId} from './store.js';
+import {INDEX_MAX_AGE_MS, rulesInstalled, rulesLists} from './deps/rules.js';
+import {isModelId, NO_RULES_NOTICE} from './deps/connector.js';
 import {isMissingModule, type SessionHub} from './session-hub.js';
 import {queryStatus, type SessionState} from './sessions/control.js';
 import {readHolder} from './sessions/lock.js';
@@ -123,8 +123,8 @@ export const createClaudeProvider = (hub: SessionHub, deps: ClaudeDeps): ChatPro
 
 		try {
 			const p = await withProjects(resolvePaths(dataDir, deps.moduleDir));
-			ensureMdLinks(p);
-			restrictDataDirs(p);
+			ensureMdLinks(p, log);
+			restrictDataDirs(p, log);
 			let result;
 			if (!rulesInstalled()) print(`Note: ${NO_RULES_NOTICE}`);
 			const rules = !rulesInstalled() ? undefined : await rulesLists(buildScope(p), {maxAgeMs: INDEX_MAX_AGE_MS}).catch(err => {
@@ -140,7 +140,7 @@ export const createClaudeProvider = (hub: SessionHub, deps: ClaudeDeps): ChatPro
 					bindAsk(err.sessionId);
 					await store
 						.update({lastSessionId: err.sessionId, ...(err.model && {lastModel: err.model})})
-						.catch(() => log.warn('ask state save failed'));
+						.catch(e => log.warn('ask state save failed', {errClass: errClass(e)}));
 				}
 				log.warn('ask failed', {
 					outcome: timedOut ? 'timeout' : 'error',
@@ -175,6 +175,7 @@ export const createClaudeProvider = (hub: SessionHub, deps: ClaudeDeps): ChatPro
 	const provider: ChatProvider = {
 		id: 'claude',
 		label: 'Claude Code',
+		abilities: {tools: true, images: true},
 		modes: ['default', 'acceptEdits', 'sandbox', 'plan', 'auto'],
 		profiles: true,
 		workspaces: true,
@@ -216,6 +217,7 @@ export const createClaudeProvider = (hub: SessionHub, deps: ClaudeDeps): ChatPro
 				...(keyOnly && {apiKeyOnly: true}),
 				...(req.profile && {profile: req.profile, ...(req.table && {table: req.table}), attach: false, keep: false}),
 				...(req.workspace && {workspace: req.workspace, attach: false, keep: false}),
+				...(req.tools && {tools: req.tools}),
 			};
 			const source = await openSource(open, io, hub.runDeps());
 			if (!source) return undefined;
@@ -243,7 +245,7 @@ export const createClaudeProvider = (hub: SessionHub, deps: ClaudeDeps): ChatPro
 			const {holder, unknown} = readHolder(dir);
 			if (!holder) return {sessions: [], starting: unknown === true};
 			const scrub = makeScrub(s => s);
-			const status = await queryStatus(dir).catch(() => undefined);
+			const status = await queryStatus(dir).catch((err: unknown) => void log.warn('session status not answered', {err}));
 			const id8 = status?.sessionId8 ?? holder.sessionId?.slice(0, 8);
 			const state: SessionState | undefined = status?.state;
 			const info: RunningInfo = {

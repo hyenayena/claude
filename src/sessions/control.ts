@@ -2,7 +2,7 @@ import {chmodSync, lstatSync, unlinkSync} from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import type {Logger} from '../../../../src/api.js';
-import {noopLog} from '../log.js';
+import {noopLog} from '../deps/host.js';
 import type {LockKind, LockWhere} from './lock.js';
 
 export const CONTROL_SOCKET = 'control.sock';

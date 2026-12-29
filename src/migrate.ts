@@ -3,7 +3,8 @@ import {existsSync, rmSync, statSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import type {Logger} from '../../../src/api.js';
 import {ACCOUNT_NAME_RE, API_KEY_RE, authFile, ENV_KEY, ENV_TOKEN, LOGIN, type AuthState, freeNames, readAuth, toAccountName, writeAuth} from './accounts.js';
-import {errClass, noopLog} from './log.js';
+import {noopLog} from './deps/host.js';
+import {errClass} from './log.js';
 import {isRecord, readJson} from './login-slot.js';
 import {createCredential, type ClaudeVault, FIELD_OF} from './vault.js';
 
@@ -98,7 +99,7 @@ export async function migrateLegacy(o: {dataDir: string; vault: ClaudeVault; log
 			if (reuse) name = reuse.name;
 			else {
 				const base = freeNames(toAccountName(a.name, 'key'), used, 1)[0] ?? toAccountName(a.name, 'key');
-				name = await createCredential(creds, {base, explicit: false, taken: used, type: 'key', value: a.value});
+				name = await createCredential(creds, {base, explicit: false, taken: used, type: 'key', value: a.value}, log);
 			}
 			used.add(name);
 			names.set(a.name, name);

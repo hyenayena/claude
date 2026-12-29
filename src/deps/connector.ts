@@ -1,0 +1,17 @@
+export {
+	alwaysAsk,
+	attachProvider,
+	commandKey,
+	createConsoleTools,
+	isModelId,
+	loadProjectAccess,
+	MAX_OPEN,
+	MAX_WORKING,
+	neverAlways,
+	NO_RULES_NOTICE,
+	TOO_MANY_OPEN,
+	TOO_MANY_WORKING,
+	type ProjectAccess,
+	type ProjectAccessReader,
+	type ToolResult,
+} from '../../../connector/src/public.js';

@@ -1,5 +1,5 @@
 import type {AuditEntry, ChatMode, PermissionDecision, PermissionRequest} from '../deps/chat.js';
-import {sanitizeText} from '../kit.js';
+import {sanitizeText} from '../deps/core.js';
 import type {RulesVerdict} from '../deps/rules.js';
 
 export const sdkPermissionMode = (mode: ChatMode): 'auto' | 'plan' | 'default' =>
@@ -29,7 +29,7 @@ export const POLICY_DENY = {
 	projectState: `The project module's data (its state decides which projects are writable) is not to be touched. ${BASH_TEXT_NOTE}`,
 	image:
 		'Writing there is not allowed: this is the read-only yena image, which changes only with ./yena build. Edit the working copy in /workplace/yena instead (ask the user, then "project isolate yena").',
-	hostState: `yena's host state (the module overlay, the start mode) is not to be touched from the chat; use the console commands mod and mode. Only its logs folder is readable: with Read or Grep, or with a sandboxed Bash command that names that folder. ${BASH_TEXT_NOTE}`,
+	hostState: `yena's host state (the module overlay, the start mode) is not to be touched from the chat; use the console commands mod and mode. Only its logs folder is readable, with Read or Grep. ${BASH_TEXT_NOTE}`,
 	locked: "Writing there is not allowed (yena's Claude data dir). Instructions, agents and skills are edited in the md hub, at its own path.",
 	authFiles: `Access to authentication files is blocked. ${BASH_TEXT_NOTE}`,
 	procEnv: `Reading process environments is blocked: they hold credentials. ${BASH_TEXT_NOTE}`,
@@ -46,8 +46,6 @@ export const POLICY_DENY = {
 	rulesBash: `That command names a path the rules close. Only the paths listed are closed, not the folders around them: leave that path out and go on (a command that works in its folder runs). ${BASH_TEXT_NOTE}`,
 	rulesBashAsk: 'That file is changed only through Edit/Write, which ask the user; Bash cannot write it.',
 	rulesFile: '.yenarules and project rules files are changed only by the user, by hand; tell the user the exact change.',
-	unboundedSearch:
-		'A recursive search without a limit fills the context, and every later call rereads it. Use the Grep tool (output_mode files_with_matches or count, head_limit), or add -l, -c, -m <n> or "| head -n <n>".',
 } as const;
 
 const SHOWN_MAX = 300;

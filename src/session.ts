@@ -2,7 +2,8 @@ import type {Options} from '@anthropic-ai/claude-agent-sdk';
 import type {Logger} from '../../../src/api.js';
 import {classifyFailure, failureMessage, parseRateLimit, type FailureKind} from './chat/limits.js';
 import {systemClock, type Clock, type RateLimitInfo} from './deps/chat.js';
-import {errClass, noopLog} from './log.js';
+import {noopLog} from './deps/host.js';
+import {errClass} from './log.js';
 import type {QueryFn, TurnResult} from './types.js';
 
 export const AUTH_MESSAGE =
@@ -84,6 +85,7 @@ export const runTurn = async (p: {
 		try {
 			q.close?.();
 		} catch {
+			// quiet: it has ended already
 		}
 	};
 	signal?.addEventListener('abort', onAbort, {once: true});
@@ -154,6 +156,7 @@ export const runTurn = async (p: {
 		try {
 			q.close?.();
 		} catch {
+			// quiet: it has ended already
 		}
 	}
 

@@ -102,8 +102,8 @@ export function createLeftoverSweeper(o: {
 		try {
 			const {removed, kinds} = await sweepPlaceholders([...extra, ...o.dirs()], o.fs);
 			if (removed > 0) o.log.debug('sandbox leftovers removed', {removed, kinds});
-		} catch {
-			// the sweep is best-effort cleanup and must never fail a tool call
+		} catch (err) {
+			o.log.warn('sandbox leftovers not removed', {err});
 		}
 	};
 

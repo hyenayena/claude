@@ -13,10 +13,13 @@ import {
 	DISALLOWED_TOOLS,
 	GUARD_DENY,
 	MAX_TURNS,
+	scopedTools,
 } from './policy.js';
-import {CONSOLE_SERVER_NAME, type ChatProfile} from './deps/chat.js';
-import {currentTimeZone} from './kit.js';
+import {CONSOLE_SERVER_NAME, type ChatProfile, type ToolScope} from './deps/chat.js';
+import {currentTimeZone} from './deps/core.js';
 import {ROUTER_SYSTEM} from './chat/router.js';
+import type {Logger} from '../../../src/api.js';
+import {noopLog} from './deps/host.js';
 import type {AutoMode} from './chat/auto-mode.js';
 import type {SandboxSettings} from './chat/sandbox.js';
 import {cliTmpOf} from './chat/shell-tmp.js';
@@ -24,7 +27,7 @@ import {moduleSkillNames, moduleSkillsDir} from './module-skills.js';
 import {ensureHub, HUB_DIRS, hubDirFor} from './deps/md.js';
 import {adoptHubInstructions, instructionsSection} from './instructions.js';
 import {loadAccountSecretPaths, type AccountSecretPaths} from './deps/account.js';
-import {loadProjectAccess, type ProjectAccessReader} from './deps/project.js';
+import {loadProjectAccess, type ProjectAccessReader} from './deps/connector.js';
 import {rulesInstalled, sharedDenied} from './deps/rules.js';
 import {applyTuning, type ChatTuning} from './chat-prefs.js';
 import type {Credential} from './types.js';
@@ -136,7 +139,7 @@ function removeBlankHub(hub: string): void {
 	rmdirSync(hub);
 }
 
-export function ensureMdLinks(paths: Pick<ClaudePaths, 'hubDir' | 'mdDir' | 'configDir'>): void {
+export function ensureMdLinks(paths: Pick<ClaudePaths, 'hubDir' | 'mdDir' | 'configDir'>, log: Logger = noopLog): void {
 	try {
 		const md = lstatSync(paths.mdDir, {throwIfNoEntry: false});
 		if (md?.isDirectory() && hubIsBlank(paths.hubDir)) {
@@ -149,7 +152,9 @@ export function ensureMdLinks(paths: Pick<ClaudePaths, 'hubDir' | 'mdDir' | 'con
 			mkdirSync(path.dirname(paths.mdDir), {recursive: true});
 			symlinkSync(path.relative(path.dirname(paths.mdDir), paths.hubDir), paths.mdDir, 'dir');
 		}
-	} catch {}
+	} catch (err) {
+		log?.warn('md hub not linked', {err});
+	}
 	for (const name of MD_LINKED_DIRS) {
 		try {
 			const hubSub = path.join(paths.mdDir, name);
@@ -163,16 +168,20 @@ export function ensureMdLinks(paths: Pick<ClaudePaths, 'hubDir' | 'mdDir' | 'con
 			if (lexists(link)) continue;
 			mkdirSync(paths.configDir, {recursive: true});
 			symlinkSync(path.relative(paths.configDir, hubSub), link, 'dir');
-		} catch {}
+		} catch (err) {
+			log?.warn('md folder not linked', {err});
+		}
 	}
 }
 
-export function restrictDataDirs(paths: Pick<ClaudePaths, 'dataDir' | 'configDir'>): void {
+export function restrictDataDirs(paths: Pick<ClaudePaths, 'dataDir' | 'configDir'>, log: Logger = noopLog): void {
 	for (const dir of [paths.dataDir, paths.configDir]) {
 		try {
 			const st = lstatSync(dir, {throwIfNoEntry: false});
 			if (st?.isDirectory() && (st.mode & 0o077) !== 0) chmodSync(dir, st.mode & 0o700);
-		} catch {}
+		} catch (err) {
+			log?.warn('data folder not closed to others', {err});
+		}
 	}
 }
 
@@ -515,8 +524,10 @@ export function buildChatOptions(p: {
 	rulesDenyRead?: string[];
 	autoMode?: AutoMode;
 	phantomHint?: string;
+	/** The only kinds of tools the chat was given. */
+	tools?: ToolScope;
 }): Options {
-	const {canUseTool, tuning, consoleServer, sandbox, scratch, profile, rulesDenyRead, autoMode, phantomHint, ...rest} = p;
+	const {canUseTool, tuning, consoleServer, sandbox, scratch, profile, rulesDenyRead, autoMode, phantomHint, tools: _tools, ...rest} = p;
 	const {maxTurns: _askLimit, ...base} = buildOptions(rest);
 	const full = base.env ?? {};
 	const keep = p.cred.passthrough ? ['CLAUDE_CODE_OAUTH_TOKEN'] : Object.keys(full).filter(k => full[k] === p.cred.value && p.cred.value !== '');
@@ -538,7 +549,7 @@ export function buildChatOptions(p: {
 				...(!profile && p.cred.kind === 'api-key' && {promptCacheTtl: '1h' as const}),
 			},
 			...(sandbox && {sandbox}),
-			tools: CHAT_TOOLS.filter(t => !profile || profile.mainTools.includes(t)),
+			tools: scopedTools(CHAT_TOOLS, p.tools).filter(t => !profile || profile.mainTools.includes(t)),
 			disallowedTools: [...CHAT_DISALLOWED_TOOLS],
 			permissionMode: 'default',
 			canUseTool,

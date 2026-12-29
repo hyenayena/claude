@@ -7,6 +7,8 @@ Every record of this module. Back to the [README](../README.md).
 - **Scrubbed:** `reason` and `err` values go through the credential redactor and are clipped to 300 characters.
 - **Exact values:** `registerLogValues` (`src/credentials.ts`) adds a redactor for every stored API key and for `ANTHROPIC_API_KEY` whenever the credentials are loaded, before `credential resolved` and every later record (once per value, keyed by a SHA-256 digest).
 
+- **Dropped errors:** a real failure that does not stop the work is a `warn` or `debug` record with `err`; an expected one has a `quiet: <reason>` comment in the code. The records of the shared parts are in the [connector's docs](../../connector/docs/logs.md).
+
 ## Accounts
 
 | Record | Level | Fields |

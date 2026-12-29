@@ -10,7 +10,7 @@ import {type ConsoleFlags} from './console-tools.js';
 import {LIST_COMMANDS_TOOL, READ_OUTPUT_TOOL, RUN_COMMAND_TOOL} from '../deps/chat.js';
 import {POLICY_ASK, POLICY_DENY, type PermissionPrompter, rulesDenied, toolUnavailableMessage} from './permission.js';
 import {BASH_REVIEW_MAX, CANCEL_MESSAGE, DENY_MESSAGE, DENY_REASON_PREFIX, DISMISS_MESSAGE, type Highlight, PAYLOAD_REVIEW_MAX, type PermissionDecision, type PermissionRequest, type Preview, QUESTION_LIMITS, type QuestionSpec, REASON_MAX} from '../deps/chat.js';
-import {BATCH_MAX_LINES, sanitizeBlock, sanitizeText} from '../kit.js';
+import {BATCH_MAX_LINES, sanitizeBlock, sanitizeText} from '../deps/core.js';
 import {asksInSandbox} from './outward.js';
 import type {ProfileGuard} from './profile-guard.js';
 import {DEFERRED_FULL_MESSAGE, deferKey, type Deferred, deferredMessage, RESOLVE_DEFERRED_TOOL, summarize} from './deferred.js';
@@ -167,6 +167,7 @@ export function createChatCanUseTool(deps: PermissionBridgeDeps): CanUseTool {
 		if (!deps.preview) return undefined;
 		const timer = sleepFor(previewTimeout);
 		try {
+			// quiet: the prompt is shown without a preview
 			return await Promise.race([deps.preview(toolName, input, scope).catch(() => undefined), timer.promise]);
 		} catch {
 			return undefined;
@@ -412,6 +413,8 @@ export function createChatCanUseTool(deps: PermissionBridgeDeps): CanUseTool {
 		const b = base(opts);
 		const host = typeof input.host === 'string' ? input.host.toLowerCase() : '';
 		if (!HOST.test(host)) return policyDeny(NETWORK_TOOL, POLICY_DENY.invalidInput, 'invalid host', b.id);
+		// Only the sandbox mode runs commands nobody looked at; in the others the command itself was approved.
+		if (prompter.mode !== 'sandbox') return {behavior: 'allow', updatedInput: input, toolUseID: b.id};
 		const key = `${NETWORK_KEY_PREFIX}${host}`;
 		if (prompter.hasApproved(key)) {
 			prompter.audit({outcome: 'always-allowed', toolName: NETWORK_TOOL, summary: host});
@@ -522,7 +525,7 @@ export function createChatCanUseTool(deps: PermissionBridgeDeps): CanUseTool {
 			case 'WebFetch':
 				return handleWebFetch(input, opts);
 			case NETWORK_TOOL:
-				if (prompter.mode !== 'sandbox') return policyDeny(toolName, toolUnavailableMessage(toolName), 'unknown tool', opts.toolUseID);
+				if (deps.sandboxed !== true) return policyDeny(toolName, toolUnavailableMessage(toolName), 'unknown tool', opts.toolUseID);
 				return handleNetwork(input, opts);
 			case 'ExitPlanMode':
 				return handlePlanExit(input, opts);

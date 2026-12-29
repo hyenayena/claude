@@ -51,10 +51,14 @@ function removeEntry(parent: string, id: string): void {
 		const st = lstatSync(dir);
 		if (st.isSymbolicLink() || !st.isDirectory()) unlinkSync(dir);
 		else rmSync(dir, {recursive: true, force: true});
-	} catch {}
+	} catch {
+		// quiet: the next sweep tries again
+	}
 	try {
 		unlinkSync(path.join(parent, id + OWNER_SUFFIX));
-	} catch {}
+	} catch {
+		// quiet: the next sweep tries again
+	}
 }
 
 export function sweepScratch(parent: string, deps: ScratchDeps = {}): number {

@@ -1,10 +1,11 @@
 import type {CommandContext, Logger} from '../../../../src/api.js';
-import type {ChatMode, ChatProfile, OpenEnv, TableEntry, Tier, Workspace} from '../deps/chat.js';
+import type {ChatMode, ChatProfile, OpenEnv, TableEntry, Tier, ToolScope, Workspace} from '../deps/chat.js';
 import {sessionSubscription} from '../session-accounts.js';
 import {resolvePaths, type ClaudePaths} from '../config.js';
 import {accountsCtx, liveSecrets, makeRedactor, registerLogRedaction, requireCredential, vaultOf, type CredentialOpts} from '../credentials.js';
 import {pinnedAccount} from '../accounts.js';
-import {errClass, noopLog} from '../log.js';
+import {noopLog} from '../deps/host.js';
+import {errClass} from '../log.js';
 import type {ClaudeState, Credential} from '../types.js';
 import {makeReveal, makeScrub} from '../deps/chat.js';
 import type {ChatTuning, LivePatch} from '../chat-prefs.js';
@@ -75,6 +76,7 @@ export type ChatOpen = {
 	profile?: ChatProfile;
 	table?: readonly TableEntry[];
 	workspace?: Workspace;
+	tools?: ToolScope;
 };
 
 export type ClaudeSource = {
@@ -125,6 +127,7 @@ const openLocal = async (open: ChatOpen, io: OpenEnv, deps: ChatRunDeps): Promis
 			...(open.apiKeyOnly && {apiKeyOnly: true}),
 			...(open.profile && {profile: open.profile, ...(open.table && {table: open.table})}),
 			...(open.workspace && {workspace: open.workspace}),
+			...(open.tools && {tools: open.tools}),
 		},
 		{
 			...deps,
@@ -287,7 +290,7 @@ const complete = (base: Base, release: () => void, deps: ChatRunDeps): ClaudeSou
 
 const warnColdResume = async (base: Base, io: OpenEnv, deps: ChatRunDeps): Promise<void> => {
 	if (base.resume === undefined) return;
-	const cold = await coldResume(base.paths.configDir, base.resume).catch(() => undefined);
+	const cold = await coldResume(base.paths.configDir, base.resume).catch((err: unknown) => void (deps.log ?? noopLog).warn('cold resume not checked', {err}));
 	if (!cold) return;
 	(deps.log ?? noopLog).info('cold resume', {idleMin: Math.round(cold.idleMs / 60_000), context: cold.context});
 	io.notice(coldResumeNotice(cold));

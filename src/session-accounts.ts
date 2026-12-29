@@ -1,6 +1,7 @@
 import path from 'node:path';
+import {writeFileAtomicSync} from './deps/host.js';
 import {chooseAccount, listAccounts, type Account, type AccountsCtx, type AccountView, type ChooseOpts} from './accounts.js';
-import {isRecord, readJson, writeAtomic} from './login-slot.js';
+import {isRecord, readJson} from './login-slot.js';
 
 // A session (with its resumes, forks and rewinds) uses at most one Claude subscription for its whole life.
 // API keys are billed per use, so a session may move to any of them at any time.
@@ -54,7 +55,7 @@ export function bindSession(dataDir: string, sessionId: string, account: Account
 		ids.sort((a, b) => f.sessions[a]!.at - f.sessions[b]!.at);
 		for (const id of ids.slice(0, ids.length - MAX_SESSIONS)) delete f.sessions[id];
 	}
-	writeAtomic(sessionAccountsFile(dataDir), JSON.stringify(f) + '\n');
+	writeFileAtomicSync(sessionAccountsFile(dataDir), JSON.stringify(f) + '\n');
 	return true;
 }
 

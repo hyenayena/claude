@@ -15,16 +15,16 @@ npm install && npm run typecheck && npm test
 
 ## Rules for imports
 
-- Core's kit only through `src/kit.ts` and `src/ui/kit.ts`; other modules only through `src/deps/`. They are named imports, so an older core makes the module fail to load.
+- Core's kit only through `src/deps/core.ts` and `src/deps/core-ui.ts`; other modules only through `src/deps/`. They are named imports, so an older core makes the module fail to load.
 - `ping` and `ask` never load React, Ink or the kit UI. `src/chat/limits.ts` imports only the pure chat contract, to keep `ask` that way.
 
 ## Code
 
 | Area | Files |
 |---|---|
-| Commands and settings | `src/index.ts`, `src/commands.ts`, `src/chat-prefs.ts`, `src/usage-report.ts` |
+| Commands and settings | `src/index.ts`, `src/commands.ts` with `src/commands/`, `src/chat-prefs.ts`, `src/usage-report.ts` |
 | Provider and sessions | `src/provider.ts`, `src/session-hub.ts`, `src/chat/open.ts`, `src/sessions/` |
-| Engine | `src/chat/engine.ts`, `src/chat/chat-session.ts`, `src/config.ts` |
+| Engine | `src/chat/engine.ts`, `src/chat/chat-session.ts` with `src/chat/session/`, `src/config.ts` |
 | Accounts | `src/accounts.ts`, `src/session-accounts.ts`, `src/vault.ts`, `src/credentials.ts`, `src/claude-login.ts`, `src/migrate.ts` |
 | Permissions | `src/policy.ts`, `src/chat/policy-hook.ts`, `src/chat/permission-bridge.ts`, `src/chat/bash-*.ts`, `src/chat/sandbox.ts`, `src/chat/auto-mode.ts`, `src/chat/deferred.ts` |
 | Router | `src/chat/classifier.ts`, `src/chat/router.ts`, `src/chat/tiers.ts`, `src/chat/agent-route.ts`, `src/chat/agent-defs.ts` |
@@ -33,7 +33,8 @@ npm install && npm run typecheck && npm test
 ## Claude Code wrapper
 
 - **`bin/claude`** is what `./yena claude code` runs. Its `GUARD` and `HINT` strings are kept in sync with `src/config.ts` by a test.
-- **`bin/install`** refreshes Claude Code in `.runtime/`, and runs `npm install --prefix <module>` when `npm ls --omit=dev --depth=0` finds a dependency missing or at another version (the Agent SDK is pinned to 0.3.302, matching the runtime). A failed install prints `Failed to install module dependencies`. On a completely fresh clone it has not been tested end to end.
+- **`bin/install`** installs the Claude Code named in `runtime/package-lock.json` into `.runtime/` with `npm ci`, which checks every package against its SHA-512 there; the new version replaces the old one only after it has run. It also runs `npm install --prefix <module>` when `npm ls --omit=dev --depth=0` finds a dependency missing or at another version (the Agent SDK is pinned to 0.3.302). A failed install of these prints `Failed to install module dependencies`.
+- **A newer Claude Code:** `npm install --prefix runtime --package-lock-only --save-exact @anthropic-ai/claude-code@<version>`, then the tests and a commit. Nothing updates it by itself.
 
 ## Host-side steps
 

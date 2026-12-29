@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {z} from 'zod';
 import type {CommandBridge, CommandConfirmRequest, CommandInfo, CommandRunRequest, CommandRunResult} from '../../../../src/api.js';
-import {CONSOLE_MCP_TIMEOUT_MS, CONSOLE_TIMEOUT_MS, commandKey, createConsoleFlags, createConsoleServer, alwaysAsk, neverAlways, type ConsoleFlags, type ConsoleSdk} from '../../src/chat/console-tools.js';
+import {CONSOLE_MCP_TIMEOUT_MS, CONSOLE_TIMEOUT_MS, commandKey, createConsoleFlags, createConsoleServer, type ConsoleFlags, type ConsoleSdk} from '../../src/chat/console-tools.js';
 import {CONSOLE_SERVER_NAME} from '../../src/deps/chat.js';
 import type {PermissionPrompter} from '../../src/chat/permission.js';
 import type {AuditEntry, ChatMode, PermissionDecision, PermissionRequest} from '../../src/deps/chat.js';
-import {noopLog} from '../../src/log.js';
-import {createOutputStore, type OutputStore} from '../../src/kit.js';
+import {noopLog} from '../../src/deps/host.js';
+import {createOutputStore, type OutputStore} from '../../src/deps/core.js';
 
 type Handler = (args: Record<string, unknown>, extra: unknown) => Promise<{content: {text: string}[]; isError?: boolean}>;
 type Def = {name: string; description: string; handler: Handler; annotations?: Record<string, unknown>};
@@ -350,11 +350,6 @@ test('holdTurn is taken before the run and released after it, also when the brid
 	assert.deepEqual(events, []);
 });
 
-test('neverAlways covers claude auth and every path below it, nothing else', () => {
-	for (const key of ['cmd:claude auth', 'cmd:claude auth login', 'cmd:claude auth status', 'cmd:claude auth x y']) assert.equal(neverAlways(key), true, key);
-	for (const key of ['cmd:claude', 'cmd:claude authx', 'cmd:claude mcp reconnect', 'cmd:mod auth']) assert.equal(neverAlways(key), false, key);
-});
-
 test('claude tier always asks, in auto mode too, never offers "always" and ignores a saved rule', async () => {
 	for (const mode of ['auto', 'default', 'acceptEdits'] as const) {
 		const confirms: CommandRunRequest['confirm'][] = [];
@@ -374,14 +369,6 @@ test('claude tier always asks, in auto mode too, never offers "always" and ignor
 		prompter.decision = {kind: 'deny'};
 		assert.equal(await confirms[0]!({line: 'claude tier max', command: 'claude', subcommand: 'tier', caller: 'yena'}), false, mode);
 	}
-});
-
-test('alwaysAsk covers claude tier, chat start and send and export, and neverAlways includes them', () => {
-	for (const key of ['cmd:claude tier', 'cmd:chat start', 'cmd:chat send', 'cmd:export']) {
-		assert.equal(alwaysAsk(key), true, key);
-		assert.equal(neverAlways(key), true, key);
-	}
-	for (const key of ['cmd:claude', 'cmd:claude tierx', 'cmd:claude tasks', 'cmd:chat startx', 'cmd:claude start', 'cmd:claude send', 'cmd:tier', 'cmd:start', 'cmd:exportx', 'cmd:import', 'cmd:doer', 'cmd:doer read', 'cmd:doer write', 'cmd:doer bash', 'cmd:doer status']) assert.equal(alwaysAsk(key), false, key);
 });
 
 test('a question from a running command always asks a person, with the question and no always option', async () => {

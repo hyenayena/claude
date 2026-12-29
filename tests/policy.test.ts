@@ -14,7 +14,7 @@ import {
 	createCanUseTool,
 	DISALLOWED_TOOLS,
 	GUARD_DENY,
-
+	scopedTools,
 	isGuardedPath,
 	inSharedTmp,
 	isPathAllowed,
@@ -61,6 +61,14 @@ describe('isPathAllowed', () => {
 		assert.ok(await isPathAllowed(path.join(paths.mdDir, 'CLAUDE.md'), scope));
 		assert.ok(await isPathAllowed(path.join(paths.configDir, 'agents', 'coder.md'), scope));
 		assert.ok(await isPathAllowed(paths.configDir, scope));
+	});
+
+	it('reads what chats pass to one another, and not the list of it', async () => {
+		const files = path.join(tmp, 'data', 'files');
+		mkdirSync(path.join(files, 'shared'), {recursive: true});
+		const own = buildScope({...paths, dataDir: path.join(tmp, 'data', 'claude')}, home);
+		assert.ok(await isPathAllowed(path.join(files, 'shared', 'f1-a.txt'), own));
+		assert.ok(!(await isPathAllowed(path.join(files, 'index.json'), own)));
 	});
 
 	describe('session tmp and scratch', () => {
@@ -498,4 +506,13 @@ describe('classifyEditTarget', () => {
 		assert.equal(await cls(''), 'deny-outside');
 		assert.equal(await cls('a\0b'), 'deny-outside');
 	});
+});
+
+it('a chat given some kinds of tools sees only those, and no agents of the CLI', () => {
+	assert.deepEqual(scopedTools(CHAT_TOOLS, undefined), [...CHAT_TOOLS]);
+	const some = scopedTools(CHAT_TOOLS, ['read', 'web', 'yena:team']);
+	for (const t of ['Read', 'Glob', 'Grep', 'WebFetch', 'WebSearch']) assert.ok(some.includes(t), t);
+	for (const t of ['Edit', 'Write', 'Bash', 'BashOutput', 'KillShell', 'Agent', 'SendMessage']) assert.ok(!some.includes(t), t);
+	const none = scopedTools(CHAT_TOOLS, []);
+	assert.ok(!none.some(t => /^(Read|Edit|Write|Bash|Web|Agent)/.test(t)));
 });

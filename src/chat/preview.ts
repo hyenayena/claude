@@ -56,6 +56,7 @@ async function readFileState(
 			}
 			return {kind: 'text', text: data.toString('utf8'), size: st.size};
 		} finally {
+			// quiet: it was only read
 			await handle.close().catch(() => undefined);
 		}
 	} catch {

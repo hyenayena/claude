@@ -1,54 +1,25 @@
-import {accessSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
+import {accessSync, constants} from 'node:fs';
 import {join} from 'node:path';
-import type {ArgumentDoc, Command, CommandContext, Logger, OptionDoc, Setting, SettingsTab, StyledBlock, StyledCell, StyledSpan, Subcommand} from '../../../src/api.js';
-import {line, printStyled, span, table, textBlock} from './kit.js';
+import type {ArgumentDoc, Command, CommandContext, Logger, OptionDoc, Setting, SettingsTab, Subcommand} from '../../../src/api.js';
 import {chatSettings} from './chat-prefs.js';
-import {type AccountView, checkAccountName, chooseAccount, clearPin, listAccounts, newAccountNameProblem, pinnedAccount, removeAccount, setOrder, suggestSecretName, useAccount} from './accounts.js';
-import {legacyCount} from './migrate.js';
-import {degradedReason, type ClaudeVault} from './vault.js';
-import {isTier, makeScrub, type ChatProvider, type RouteInfo} from './deps/chat.js';
+import type {ClaudeVault} from './vault.js';
+import {type ChatProvider, isTier, makeScrub, type RouteInfo} from './deps/chat.js';
 import {createSessionHub} from './session-hub.js';
 import {createClaudeProvider} from './provider.js';
 import {cliEnv, resolvePaths, runtimeInfo} from './config.js';
-import {parseLoginArgs, probeLogin, runLogout, type LoginProbe, type LoginRequest} from './claude-login.js';
-import {
-	accountsCtx,
-	allSecrets,
-	type CredentialOpts,
-	describeCredential,
-	inspectFileMode,
-	loadBundle,
-	noteLoginStatus,
-	refreshLoginInfo,
-	makeRedactor,
-	API_KEY_ONLY,
-	noCredentials,
-	requireCredential,
-	resolveCredential,
-	storeSecret,
-	vaultOf,
-} from './credentials.js';
-import {editFile, readHidden, readLine, runInteractive, runInteractiveStatus, waitForEnter} from './terminal.js';
-import {INSTRUCTIONS} from './deps/md.js';
-import {adoptHubInstructions, memoryFile} from './instructions.js';
+import {type LoginProbe, type LoginRequest, parseLoginArgs, probeLogin, runLogout} from './claude-login.js';
+import {allSecrets, type CredentialOpts, makeRedactor, noteLoginStatus, refreshLoginInfo, vaultOf} from './credentials.js';
+import {readHidden, readLine, runInteractive, runInteractiveStatus, waitForEnter} from './terminal.js';
 import {loadRetiredCredentials} from './deps/account.js';
-import {noopLog} from './log.js';
+import {noopLog} from './deps/host.js';
 import type {ChatRunDeps} from './chat/open.js';
-import {readHolder} from './sessions/lock.js';
-import {createStore, isModelId} from './store.js';
-import {buildUsageReport, tokens} from './usage-report.js';
-import type {ChatQueryFn, Credential, CredentialInfo, QueryFn} from './types.js';
-
-const ruleKind = (rule: string): string =>
-	rule.startsWith('mcp:')
-		? 'MCP tool allowed with "always"'
-		: rule.startsWith('cmd:')
-			? 'Console command allowed with "always"'
-			: rule.startsWith('web:')
-				? 'Host WebFetch may reach without asking'
-				: rule.endsWith(' *')
-					? 'Bash commands of this kind, with any arguments, allowed with "always"'
-					: 'Bash command allowed with "always"';
+import {isModelId} from './deps/connector.js';
+import {createStore} from './store.js';
+import type {ChatQueryFn, Credential, QueryFn} from './types.js';
+import {AUTH_USAGE, ruleKind, TIER_USAGE, unknownSubcommand} from './commands/text.js';
+import {accountCommands} from './commands/accounts.js';
+import {signIn} from './commands/sign-in.js';
+import {usageCommands} from './commands/usage.js';
 
 export type ClaudeDeps = {
 	dataDir: string;
@@ -80,47 +51,11 @@ export type ClaudeDeps = {
 	};
 };
 
-const unknownSubcommand = (name: string): string => `Unknown subcommand "${makeScrub(s => s)(name).slice(0, 64)}". See "claude help"`;
-const AUTH_USAGE = 'Usage: claude auth <status|login|add|order|use|auto|remove|logout>';
-const ORDER_USAGE = 'Usage: claude auth order <account>…';
-const ADD_USAGE = 'Usage: claude auth add [--name <account>]';
-const TIER_USAGE = 'Usage: claude tier [auto|light|standard|strong|max]';
-
 export {MODEL_OPTIONS} from './chat-prefs.js';
-
-const takeName = (args: string[]): {name: string | undefined; rest: string[]} => {
-	const at = args.indexOf('--name');
-	if (at < 0) return {name: undefined, rest: args};
-	const name = args[at + 1];
-	if (name === undefined || name.startsWith('--')) throw new Error('"--name" needs an account name');
-	if (args.indexOf('--name', at + 1) >= 0) throw new Error('"--name" was given twice');
-	return {name: checkAccountName(name), rest: [...args.slice(0, at), ...args.slice(at + 2)]};
-};
-
-const TYPE_LABELS: Record<AccountView['type'], string> = {
-	env: 'environment variable',
-	login: 'Claude Code login',
-	key: 'API key',
-};
-
-const SOURCE_LABELS: Record<CredentialInfo['source'], string> = {
-	env: 'environment variable',
-	'claude-login': 'Claude Code login',
-	stored: 'stored in the account module',
-};
-
-const UNUSABLE_LABELS: Record<NonNullable<AccountView['unusable']>, string> = {
-	disabled: 'disabled in the account module',
-	reserved: 'not used: the name is reserved for an environment variable',
-	missing: 'not used: no secret is set',
-};
-
-const LOGOUT_USAGE = 'Usage: claude auth logout';
 
 export const createClaudeCommand = (deps: ClaudeDeps): Command => createClaudeCommands(deps).find(c => c.name === 'claude')!;
 
 export const createClaudeCommands = (deps: ClaudeDeps): Command[] => createClaude(deps).commands;
-
 
 export const createClaude = (deps: ClaudeDeps): {commands: Command[]; provider: ChatProvider} => {
 	const {dataDir, env} = deps;
@@ -181,226 +116,9 @@ export const createClaude = (deps: ClaudeDeps): {commands: Command[]; provider: 
 			},
 		}));
 
-	const printActive = async (ctx: CommandContext): Promise<void> => {
-		const active = await resolveCredential(credOpts);
-		if (active) ctx.print(`Active credential: ${describeCredential(active)}`);
-	};
+	const {printActive, chatRunning, authStatus, authOrder, authUse, authAuto, authRemove} = accountCommands({dataDir, log, redactor, credOpts, vault, hub});
 
-	const chatRunning = (): boolean => {
-		if ([...hub.open.keys()].some(s => s.state === 'running') || hub.hostedSession?.state === 'running') return true;
-		const dir = hub.sessionsDir();
-		return dir !== undefined && readHolder(dir).holder !== undefined;
-	};
-
-	const accountTable = (list: AccountView[]): StyledBlock => {
-		const chosen = chooseAccount(accountsCtx(credOpts));
-		const pinned = pinnedAccount(accountsCtx(credOpts))?.name;
-		const scrub = makeScrub(redactor());
-		return table(
-			list.map((a, i) => {
-				const what =
-					a.type === 'login'
-						? `Claude Code login (${a.kind === 'oauth' ? 'subscription' : 'Console'}${a.email ? `, ${a.email}` : ''})`
-						: a.type === 'env'
-							? `${a.kind === 'api-key' ? 'ANTHROPIC_API_KEY' : 'CLAUDE_CODE_OAUTH_TOKEN'} (${TYPE_LABELS.env})`
-							: 'API key (stored in the account module)';
-				const state: StyledCell = a.unusable !== undefined ? span(scrub(UNUSABLE_LABELS[a.unusable]), {tone: 'error'}) : '';
-				const head: StyledSpan[] = [
-					chosen?.name === a.name ? span('▸', {tone: 'accent'}) : span(' '),
-					span(` ${i + 1}. `),
-					...(pinned === a.name ? [span('*', {tone: 'accent'})] : []),
-					span(scrub(a.name), {bold: true}),
-				];
-				return [head, scrub(what), state];
-			}),
-		);
-	};
-
-	const authStatus = async (args: string[], ctx: CommandContext): Promise<void> => {
-		if (args.length > 0) throw new Error('Usage: claude auth status');
-		await loadBundle(credOpts);
-		const list = listAccounts(accountsCtx(credOpts));
-		const active = await resolveCredential(credOpts);
-		const status = vault.current().status;
-		log.info('auth status', {kind: active?.kind, source: active?.source, accounts: list.length});
-		const blocks: StyledBlock[] = [];
-		if (!active) {
-			blocks.push(textBlock(noCredentials(vault.current()), 'warn'));
-		} else {
-			blocks.push(line(span('Active credential:', {bold: true}), ` ${describeCredential(active)}`));
-			const pin = pinnedAccount(accountsCtx(credOpts));
-			if (pin) blocks.push(line(span(`Pinned: "${pin.name}" ("claude auth auto" unpins)`, {tone: 'accent'})));
-			blocks.push(
-				line(
-					span('Accounts', {bold: true}),
-					span(' (▸ is used for new turns: the pinned account, else the first in this order; yena never switches on its own):', {tone: 'muted'}),
-				),
-			);
-			blocks.push(accountTable(list));
-			const reason = degradedReason(status);
-			if (reason) blocks.push(line(span(reason, {tone: 'warn'})));
-		}
-		const waiting = status === 'ok' ? 0 : legacyCount(dataDir);
-		if (waiting > 0) {
-			blocks.push(line(span(`${waiting} stored Claude account${waiting === 1 ? '' : 's'} wait${waiting === 1 ? 's' : ''} to move to the account module: account grant claude`, {tone: 'warn'})));
-		}
-		for (const warning of await inspectFileMode(dataDir)) blocks.push(line(span(`Warning: ${warning}`, {tone: 'warn'})));
-		printStyled(ctx, blocks);
-		if (active) await hub.showNoticeOnce(active, ctx);
-		else await hub.showRetiredOnce(ctx);
-	};
-
-	const authOrder = async (args: string[], ctx: CommandContext): Promise<void> => {
-		if (args.length === 0) throw new Error(ORDER_USAGE);
-		await loadBundle(credOpts);
-		const list = setOrder(accountsCtx(credOpts), args);
-		log.info('auth order', {count: list.length});
-		printStyled(ctx, [accountTable(list)]);
-	};
-
-	const authUse = async (args: string[], ctx: CommandContext): Promise<void> => {
-		if (args.includes('--only')) {
-			throw new Error('Unknown option "--only": yena no longer switches accounts on its own, so "claude auth use <account>" already keeps it until "claude auth auto"');
-		}
-		if (args.length !== 1 || args[0]!.startsWith('--')) throw new Error('Usage: claude auth use <account>');
-		const name = args[0]!;
-		await loadBundle(credOpts);
-		const list = useAccount(accountsCtx(credOpts), name);
-		log.info('auth use', {count: list.length});
-		printStyled(ctx, [line(`"${name}" is pinned: new turns use it until "claude auth auto".`), accountTable(list)]);
-		hub.refreshOpenPin?.();
-	};
-
-	const authAuto = async (args: string[], ctx: CommandContext): Promise<void> => {
-		if (args.length > 0) throw new Error('Usage: claude auth auto');
-		await loadBundle(credOpts);
-		const cleared = clearPin(accountsCtx(credOpts));
-		log.info('auth auto', {cleared});
-		printStyled(ctx, [
-			line(cleared ? 'No account is pinned any more; new turns use the first account in the order.' : 'No account was pinned.'),
-			accountTable(listAccounts(accountsCtx(credOpts))),
-		]);
-		hub.refreshOpenPin?.();
-	};
-
-	const authRemove = async (args: string[], ctx: CommandContext): Promise<void> => {
-		if (args.length !== 1) throw new Error('Usage: claude auth remove <account>');
-		await loadBundle(credOpts);
-		await removeAccount(accountsCtx(credOpts), vault, args[0]!);
-		log.info('auth remove');
-		ctx.print(`Account "${args[0]}" removed.`);
-		if (hub.chatOpen) ctx.print('The open chat keeps its current account until Claude Code restarts.');
-		await printActive(ctx);
-		hub.refreshOpenPin?.();
-	};
-
-	const promptSecret =
-		deps.login?.promptSecret ??
-		(async (ctx: CommandContext, label: string): Promise<string> => {
-			if (ctx.dialog) return (await ctx.dialog.prompt({kind: 'secret', label})) ?? '';
-			if (ctx.mount && !ctx.headless) {
-				const {secretPrompt} = await import('./ui/secret-prompt.js');
-				let value = '';
-				await ctx.mount(control => secretPrompt(control, label, v => (value = v)), {target: 'panel'});
-				return value;
-			}
-			if (ctx.suspend) return ctx.suspend(() => readSecret(`${label} (input hidden): `));
-			throw new Error('"claude auth add" needs the app (./yena) or a terminal: the key is typed into a hidden input');
-		});
-
-	const promptName =
-		deps.login?.promptName ??
-		(async (ctx: CommandContext, label: string, initial: string, validate: (v: string) => string | undefined): Promise<string | undefined> => {
-			if (ctx.dialog) {
-				let problem: string | undefined;
-				for (let i = 0; i < 3; i++) {
-					const typed = await ctx.dialog.prompt({kind: 'text', label: problem ? `${problem}. ${label}` : label, initial});
-					if (typed === undefined) return undefined;
-					const name = typed.trim() === '' ? initial : typed.trim();
-					problem = validate(name);
-					if (problem === undefined) return name;
-				}
-				throw new Error(problem);
-			}
-			if (ctx.mount && !ctx.headless) {
-				const {namePrompt} = await import('./ui/name-prompt.js');
-				let value: string | undefined;
-				await ctx.mount(control => namePrompt(control, label, initial, validate, v => (value = v)), {target: 'panel'});
-				return value;
-			}
-			if (!ctx.suspend) return initial;
-			return ctx.suspend(() => {
-				let problem: string | undefined;
-				for (let i = 0; i < 3; i++) {
-					const typed = readName(`${problem ? `${problem}\n` : ''}${label} [${initial}]: `).trim();
-					const name = typed === '' ? initial : typed;
-					problem = validate(name);
-					if (!problem) return name;
-				}
-				throw new Error(problem);
-			});
-		});
-
-	const authAdd = async (rawArgs: string[], ctx: CommandContext): Promise<void> => {
-		const {name: given, rest} = takeName(rawArgs);
-		if (rest.length > 0) {
-			throw new Error(`Keys are not accepted as arguments: they would stay in the scrollback and history. ${ADD_USAGE}`);
-		}
-		const reason = degradedReason((await loadBundle(credOpts)).status);
-		if (reason) throw new Error(reason);
-		const value = (await promptSecret(ctx, 'API key (sk-ant-…)')).trim();
-		if (value === '') {
-			ctx.print('Cancelled; nothing was saved.');
-			return;
-		}
-		let name = given;
-		if (name === undefined) {
-			const actx = accountsCtx(credOpts);
-			name = await promptName(ctx, 'Account name', suggestSecretName(actx, value), v => newAccountNameProblem(actx, v));
-			if (name === undefined) {
-				ctx.print('Cancelled; nothing was saved.');
-				return;
-			}
-		}
-		const account = await storeSecret(credOpts, value, name);
-		log.info('credential stored', {type: account.type});
-		ctx.print(`API key stored as account "${account.name}" in the account module (account list shows it).`);
-		await noteIfShadowed(account.name, ctx);
-		await hub.showRetiredOnce(ctx);
-	};
-
-	const noteIfShadowed = async (name: string, ctx: CommandContext): Promise<void> => {
-		const active = await resolveCredential(credOpts);
-		if (active && active.account !== name) {
-			ctx.print(`Note: "${name}" is used after ${describeCredential(active)} in priority order; "claude auth order ${name}" puts it first.`);
-		}
-	};
-
-	const cliLoggedIn = async (): Promise<boolean> => {
-		const status = await probe().catch(() => undefined);
-		noteLoginStatus(credOpts, status);
-		return status?.loggedIn === true;
-	};
-
-	const authLogout = async (args: string[], ctx: CommandContext): Promise<void> => {
-		if (args.length > 0) throw new Error(LOGOUT_USAGE);
-		if (await cliLoggedIn()) {
-			const bin = cliBin();
-			const ok = bin ? await logoutCli(bin, cliEnv(env, loginPaths())) : false;
-			const still = await cliLoggedIn();
-			log.info('claude logout', {ok, stillLoggedIn: still});
-			if (still) {
-				ctx.print('Warning: Claude Code still reports a login. Run "claude auth logout" in the Claude Code CLI, or remove it from the Claude Code config directory.');
-			} else {
-				ctx.print('Claude Code is signed out.');
-				if (hub.chatOpen) ctx.print('The open chat keeps running with its credentials until you close it.');
-			}
-		} else {
-			ctx.print('Claude Code was not signed in.');
-		}
-		ctx.print('Stored API keys stay; "claude auth remove <account>" removes one.');
-		await printActive(ctx);
-	};
+	const {noteIfShadowed, authAdd, authLogout} = signIn({deps, env, log, loginPaths, cliBin, probe, credOpts, readSecret, readName, logoutCli, hub, printActive});
 
 	const code = async (args: string[], ctx: CommandContext): Promise<void> => {
 		if (!ctx.suspend && !ctx.terminal) throw new Error('"claude code" needs an interface that can hand over the terminal');
@@ -440,7 +158,7 @@ export const createClaude = (deps: ClaudeDeps): {commands: Command[]; provider: 
 					return done;
 				})
 			: (await ctx.terminal!({command: bin, args: loginArgs, env: cliEnv(env, paths) as NodeJS.ProcessEnv})).code === 0;
-		const status = await probe().catch(() => undefined);
+		const status = await probe().catch((err: unknown) => void log.warn('login status not read', {err}));
 		noteLoginStatus(credOpts, status);
 		log.info('claude login finished', {
 			exitOk: ok,
@@ -459,76 +177,7 @@ export const createClaude = (deps: ClaudeDeps): {commands: Command[]; provider: 
 		await hub.showNoticeOnce({kind: status.method === 'claude.ai' ? 'oauth' : 'api-key', source: 'claude-login'}, ctx);
 	};
 
-	const memory = async (args: string[], ctx: CommandContext): Promise<void> => {
-		if (args.length > 1) throw new Error('Usage: claude memory [file]');
-		if (!ctx.suspend && !ctx.dialog) throw new Error('"claude memory" needs an interface that can hand over the terminal');
-		const paths = resolvePaths(dataDir, deps.moduleDir);
-		const name = args[0] ?? INSTRUCTIONS;
-		if (!/^[\w.-]+\.md$/.test(name)) throw new Error('Give a file name in the md directory, such as YENA.md or SOUL.md');
-		adoptHubInstructions(paths.mdDir);
-		const file = memoryFile(paths.mdDir, name);
-		let ok: boolean;
-		if (ctx.suspend) ok = await ctx.suspend(() => editFile(file, process.env));
-		else {
-			// The yena app: the text goes to the user's own editor there and comes back; never through a symlink.
-			if (existsSync(file) && lstatSync(file).isSymbolicLink()) throw new Error(`${file} is a symbolic link; edit it on the server`);
-			const edited = await ctx.dialog!.edit(name, existsSync(file) ? readFileSync(file, 'utf8') : '');
-			ok = edited !== undefined;
-			if (edited !== undefined) {
-				mkdirSync(paths.mdDir, {recursive: true, mode: 0o700});
-				writeFileSync(file, edited);
-			}
-		}
-		ctx.print(ok ? `Edited ${file}; new chats read it.` : `The editor did not finish; ${file} may be unchanged.`);
-	};
-
-	const usage = async (args: string[], ctx: CommandContext): Promise<void> => {
-		let days = 7;
-		if (args.length > 0) {
-			const n = args.length === 2 && args[0] === '--days' && /^\d{1,3}$/.test(args[1]!) ? Number(args[1]) : NaN;
-			if (!(n >= 1 && n <= 365)) throw new Error('Usage: claude usage [--days <1-365>]');
-			days = n;
-		}
-		const paths = resolvePaths(dataDir, deps.moduleDir);
-		const r = await buildUsageReport(paths.configDir, days);
-		log.info('usage report', {days, sessions: r.sessions, calls: r.main.calls + r.agents.calls});
-		if (r.sessions === 0) {
-			ctx.print(`No chat transcripts in the last ${days} day${days === 1 ? '' : 's'}.`);
-			return;
-		}
-		const share = (a: number, b: number): string => (a + b === 0 ? '' : `${Math.round((b * 100) / (a + b))}%`);
-		const row = (name: string, t: typeof r.main): StyledCell[] => [name, `${t.calls}`, tokens(t.cacheRead), tokens(t.cacheWrite), tokens(t.input), tokens(t.output)];
-		const blocks: StyledBlock[] = [
-			line(span(`Token use in the last ${days} day${days === 1 ? '' : 's'}`, {bold: true}), span(` (${r.sessions} transcripts)`, {tone: 'muted'})),
-			table([row('main', r.main), row('agents', r.agents)], {head: ['', 'calls', 'cache read', 'cache write', 'input', 'output']}),
-			line(span('Agents: ', {tone: 'muted'}), `${share(r.main.cacheRead, r.agents.cacheRead)} of the cache reads`),
-			line(
-				span('Main context per call: ', {tone: 'muted'}),
-				`median ${tokens(r.context.p50)}, p90 ${tokens(r.context.p90)}, max ${tokens(r.context.max)}`,
-			),
-			line(
-				span('Cold resumes: ', {tone: 'muted'}),
-				`${r.coldResumes.count} (history rewritten to the cache: ${tokens(r.coldResumes.cacheWrite)})`,
-				...(r.coldResumes.count > 0 ? [span(' a new chat after a long pause is cheaper', {tone: 'muted'})] : []),
-			),
-			line(span('Largest tool output (chars stay in the context for every later call)', {bold: true})),
-			table(
-				r.tools.map(t => [t.name, `${t.calls}`, tokens(t.chars)]),
-				{head: ['tool', 'calls', 'chars']},
-			),
-		];
-		if (r.rereads.length > 0) {
-			blocks.push(line(span('Files read most often', {bold: true})), table(r.rereads.map(x => [x.file, `${x.count}`]), {head: ['file', 'reads']}));
-		}
-		blocks.push(
-			line(span('Costliest chats', {bold: true})),
-			table(
-				r.sessionsByCost.map(x => [x.id, `${x.calls}`, tokens(x.cacheRead), tokens(x.peak)]),
-				{head: ['session', 'calls', 'cache read', 'peak context']},
-			),
-		);
-		printStyled(ctx, blocks);
-	};
+	const {memory, usage} = usageCommands({deps, dataDir, log});
 
 	const auth = async (args: string[], ctx: CommandContext): Promise<void> => {
 		const [sub, ...rest] = args;
