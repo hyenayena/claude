@@ -10,7 +10,7 @@ import {CHAT_DISALLOWED_TOOLS, CHAT_TOOLS} from '../src/policy.js';
 import {createClaude, type ClaudeDeps} from '../src/commands.js';
 import {shimClaude, type Props} from './helpers/claude-shim.js';
 import {resolvePaths} from '../src/config.js';
-import {checkCommandDocs} from '../src/kit.js';
+import {checkCommandDocs} from '../src/deps/core.js';
 import type {ChatQueryFn, QueryFn} from '../src/types.js';
 import {makeFakeLog, serialized} from './helpers/fake-log.js';
 import {fakeCredentials, seed} from './helpers/fake-credentials.js';
@@ -51,7 +51,8 @@ const turnDone = (props: Props): Promise<void> =>
 	});
 
 const setup = async (opts: {mount?: boolean; failFirst?: boolean; failMessage?: string; run?: (p: Props) => Promise<void>; deps?: Partial<ClaudeDeps>} = {}) => {
-	const dataDir = await mkdtemp(join(tmpdir(), 'claude-chat-'));
+	const dataDir = join(await mkdtemp(join(tmpdir(), 'claude-chat-')), 'claude');
+	await mkdir(dataDir);
 	const printed: string[] = [];
 	const props: Props[] = [];
 	let mounts = 0;

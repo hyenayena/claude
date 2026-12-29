@@ -1,6 +1,6 @@
 import React from 'react';
 import type {MountControl, UiElement} from '../../../../src/api.js';
-import {TextField} from './kit.js';
+import {TextField} from '../deps/core-ui.js';
 
 export function namePrompt(
 	control: MountControl,

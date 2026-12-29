@@ -1,102 +1,68 @@
-import {randomUUID} from 'node:crypto';
-import type {Options, SDKUserMessage} from '@anthropic-ai/claude-agent-sdk';
+import type {SDKUserMessage} from '@anthropic-ai/claude-agent-sdk';
 import type {Logger} from '../../../../src/api.js';
-import {clip, errClass, noopLog} from '../log.js';
+import {noopLog} from '../deps/host.js';
+import {clip, errClass} from '../log.js';
 import {AUTH_MESSAGE, mapFailure, RESUME_MESSAGE} from '../session.js';
-import type {Effort, LivePatch} from '../chat-prefs.js';
+import type {LivePatch} from '../chat-prefs.js';
 import type {ChatQueryFn, RewindResult} from '../types.js';
-import type {ChatController, ChatEvent, ChatState, ContextInfo, RouteInfo, TurnOutcome, UiEvent} from '../deps/chat.js';
-import type {CacheInfo} from './router.js';
-import type {ProviderCommand, TaskInfo, Tier} from '../deps/chat.js';
+import {
+	checkImages,
+	isTimeContext,
+	MODE_CYCLE,
+	SHELL_LIMITS,
+	systemClock,
+	TurnStats,
+	type AuditEntry,
+	type ChatController,
+	type ChatEvent,
+	type ChatImage,
+	type ChatMode,
+	type ChatState,
+	type ChatUsage,
+	type Clock,
+	type ContextInfo,
+	type PermissionDecision,
+	type PermissionRequest,
+	type PlanItem,
+	type RateLimitInfo,
+	type RouteInfo,
+	type SendOptions,
+	type TaskInfo,
+	type Tier,
+	type TurnOutcome,
+	type UiEvent,
+} from '../deps/chat.js';
 import {InputQueue} from './input-queue.js';
-import {classifyFailure, failureMessage, type FailureKind} from './limits.js';
-import {checkImages, type ChatImage, type Clock, type RateLimitInfo, type SendOptions, isTimeContext, SHELL_LIMITS, systemClock} from '../deps/chat.js';
+import {type FailureKind} from './limits.js';
 import {normalize} from './normalize.js';
+import {type PermissionPrompter, sdkPermissionMode} from './permission.js';
 import {PlanTracker} from './plan.js';
-import {type PlanItem} from '../deps/chat.js';
-import {MAX_DURATION_MS, TurnStats} from '../deps/chat.js';
-import {type ChatUsage, subtract, UsageMeter} from '../deps/chat.js';
-import {MAX_QUEUE, type PermissionPrompter, sdkPermissionMode} from './permission.js';
-import {type AuditEntry, type CancelCause, type ChatMode, MODE_CYCLE, type PermissionDecision, type PermissionRequest} from '../deps/chat.js';
+import type {CacheInfo} from './router.js';
+import {Approvals} from './session/approvals.js';
+import {mergeCommands, readCommands, type SlashCommandInfo} from './session/commands.js';
+import {ContextMeter, tookFields, tookUsage} from './session/context.js';
+import {Failures} from './session/failures.js';
+import {userMessage} from './session/message.js';
+import type {ChatSessionOptions, RouteApply, RouteResult} from './session/options.js';
+import {applyRouted, keptRoute} from './session/routing.js';
+import {TaskList} from './session/tasks.js';
+import {feedStats, Timing} from './session/timing.js';
+import {TurnTimer} from './session/turn-timer.js';
+import {within} from './session/within.js';
+
+export type {ChatSessionOptions, RouteApply, RouteResult} from './session/options.js';
+export {isCommandName, type SlashCommandInfo} from './session/commands.js';
+export type {TaskInfo} from '../deps/chat.js';
 
 const FIRST_OUTPUT: ReadonlySet<UiEvent['kind']> = new Set(['text-delta', 'text', 'thinking', 'thinking-tokens', 'tool-input', 'tool-use']);
 
 export const MAX_TURNS_MESSAGE = 'Reached the maximum number of turns for one request';
 
-export type ChatSessionOptions = {
-	query: ChatQueryFn;
-	buildOptions: (abortController: AbortController, resume: string | undefined, prompter: PermissionPrompter) => Options;
-	redact: (s: string) => string;
-	timeoutMs?: number;
-	graceMs?: number;
-	initialResume?: string;
-	initialMode?: ChatMode;
-	savedApprovals?: readonly string[];
-	onRemember?: (key: string) => void;
-	log?: Logger;
-	clock?: Clock;
-	turnLock?: {acquire(): void; release(): void};
-	idleCloseMs?: number;
-	idleCompact?: {minTokens: number; afterMs: number};
-	preferAccount?: () => boolean;
-	// The next message needs a new Claude Code process: what the mode asks for is fixed when a process starts.
-	respawn?: () => boolean;
-	modeProblem?: (mode: ChatMode) => string | undefined;
-	spawnedAccount?: () => {account: string; previous: string; reason: 'changed' | 'pinned'} | undefined;
-	route?: (p: {text: string; signal: AbortSignal; cache: CacheInfo; started: () => void}) => Promise<RouteResult | undefined>;
-	routeGuardMs?: number;
-	onReset?: () => void;
-	// Runs once on a fresh Claude Code process before its first message goes in; the messages wait for it (at most PREPARE_MS).
-	prepare?: () => Promise<void>;
-};
-
-export type RouteApply = {model?: string | null; effort?: Effort | null};
-export type RouteResult = {apply?: RouteApply; info?: RouteInfo; previous?: Tier; settled?: (applied: boolean) => void};
-
 export const ROUTE_GUARD_MS = 10_000;
-const ROUTE_APPLY_MS = 3_000;
 export const PREPARE_MS = 3_000;
-
-const within = <T>(p: Promise<T>, ms: number, signal?: AbortSignal): Promise<T> =>
-	new Promise<T>((resolve, reject) => {
-		const done = (): void => {
-			clearTimeout(timer);
-			signal?.removeEventListener('abort', onAbort);
-		};
-		const onAbort = (): void => {
-			done();
-			reject(new Error('aborted'));
-		};
-		const timer = setTimeout(() => {
-			done();
-			reject(new Error('timeout'));
-		}, ms);
-		timer.unref?.();
-		if (signal?.aborted) return onAbort();
-		signal?.addEventListener('abort', onAbort, {once: true});
-		p.then(
-			v => {
-				done();
-				resolve(v);
-			},
-			(e: unknown) => {
-				done();
-				reject(e);
-			},
-		);
-	});
 
 type Images = readonly ChatImage[];
 type Routing = {ac: AbortController; steers: {text: string; images: Images}[]; done: Promise<void>};
-
-
-export type SlashCommandInfo = ProviderCommand;
-export type {TaskInfo};
-const MAX_TASKS = 100;
-const MAX_TOOL_STARTS = 256;
-
-const MAX_COMMANDS = 300;
-export const isCommandName = (name: string): boolean => /^[A-Za-z0-9][A-Za-z0-9:._-]{0,63}$/.test(name);
 
 type Handle = {
 	q: ReturnType<ChatQueryFn>;
@@ -106,74 +72,6 @@ type Handle = {
 };
 
 type Pending = {outcome: TurnOutcome; error?: string};
-type TurnError = {code: string; detail?: string};
-
-type Entry = {
-	req: PermissionRequest;
-	resolve: (d: PermissionDecision) => void;
-	handle: Handle | undefined;
-	detach: () => void;
-	at: number;
-};
-
-const MAX_APPROVED = 100;
-
-const toolNameOf = (req: PermissionRequest): string => (req.kind === 'tool' ? req.toolName : 'AskUserQuestion');
-
-const summaryOf = (req: PermissionRequest): string => {
-	const raw =
-		req.kind === 'question'
-			? `${req.questions.length} question(s)`
-			: req.path !== undefined
-				? req.resolvedPath === undefined
-					? req.path
-					: `${req.path} -> ${req.resolvedPath}`
-				: typeof req.input.command === 'string'
-					? req.input.command
-					: '';
-	return raw.replace(/\s+/g, ' ').trim();
-};
-
-const outcomeOf = (req: PermissionRequest, d: PermissionDecision): AuditEntry['outcome'] => {
-	switch (d.kind) {
-		case 'allow':
-			return 'allowed';
-		case 'answers':
-			return 'answered';
-		case 'deny':
-			return req.kind === 'question' ? 'dismissed' : 'denied';
-		case 'cancel':
-			return 'cancelled';
-	}
-};
-
-const MAX_CONTEXT = 100_000_000;
-const COLD_CACHE_MIN = 20_000;
-const CONTEXT_USAGE_MS = 3000;
-
-const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined);
-
-// The limit is the auto-compact point: the window minus the compaction reserve.
-export function parseContextUsage(raw: unknown): {used: number; limit?: number} | undefined {
-	if (typeof raw !== 'object' || raw === null) return undefined;
-	const r = raw as Record<string, unknown>;
-	const used = num(r['totalTokens'] ?? r['total_tokens']);
-	if (used === undefined) return undefined;
-	const max = num(r['rawMaxTokens'] ?? r['raw_max_tokens']);
-	if (max === undefined || max <= 0) return {used};
-	let buffer = 0;
-	const categories = r['categories'];
-	if (Array.isArray(categories)) {
-		for (const c of categories.slice(0, 100)) {
-			if (typeof c === 'object' && c !== null && (c as {kind?: unknown}).kind === 'buffer') buffer += num((c as {tokens?: unknown}).tokens) ?? 0;
-		}
-	}
-	const limit = Math.min(MAX_CONTEXT, Math.round(max - buffer));
-	return limit > 0 ? {used, limit} : {used};
-}
-
-const COMMAND_DESCRIPTION_CAP = 4096;
-const COMMAND_HINT_CAP = 1024;
 
 export class ChatSession implements ChatController, PermissionPrompter {
 	private readonly opts: ChatSessionOptions;
@@ -187,46 +85,29 @@ export class ChatSession implements ChatController, PermissionPrompter {
 	private _model: string | undefined;
 	private _needsNewSession = false;
 	private _costUsd: number | undefined;
-	private authFailed = false;
-	private turnError: TurnError | undefined;
-	private _rateLimit: RateLimitInfo | undefined;
+	private readonly failures: Failures;
 	private readonly clock: Clock;
-	private readonly toolStarts = new Map<string, number>();
-	private thinkingStart: number | undefined;
-	private thinkingEnd: number | undefined;
+	private readonly timing: Timing;
 	private pending: Pending | undefined;
-	private turnTimer: NodeJS.Timeout | undefined;
+	private readonly timer = new TurnTimer(() => this._state === 'running' && !this.pending);
 	private graceTimer: NodeJS.Timeout | undefined;
 	private turnStartedAt = 0;
 	private turnHandle: Handle | undefined;
-	private turnDeadline = 0;
-	private turnRemaining: number | undefined;
-	private holds = 0;
-	private readonly meter = new UsageMeter();
-	private turnUsageFrom: ChatUsage | undefined;
-	private turnPeak = 0;
-	private turnColdCache: boolean | undefined;
+	private readonly contextMeter: ContextMeter;
 	private stats: TurnStats | undefined;
 	private turnClockStart = 0;
-	private _context: ContextInfo | undefined;
 	private readonly planTracker = new PlanTracker();
-	private contextLimit: number | undefined;
-	private lastContextMain: object | undefined;
 	private compacting = false;
 	private firstOutput: {at: number; warm: boolean} | undefined;
 	private lockHeld = false;
 	private idleTimer: NodeJS.Timeout | undefined;
 	private idleCompactDone = false;
 	private idleCompacting = false;
-	private holdEpoch = 0;
-	private permissionHold: (() => void) | undefined;
 	private _mode: ChatMode = 'default';
 	private _commands: SlashCommandInfo[] = [];
 	private _title: string | undefined;
-	private readonly _tasks = new Map<string, TaskInfo>();
-	private readonly queue: Entry[] = [];
-	private readonly approved = new Set<string>();
-	private readonly saved = new Set<string>();
+	private readonly taskList = new TaskList();
+	private readonly approvals: Approvals;
 	private routing: Routing | undefined;
 	private _route: RouteInfo | undefined;
 
@@ -236,9 +117,22 @@ export class ChatSession implements ChatController, PermissionPrompter {
 		this.graceMs = opts.graceMs ?? 8_000;
 		this.log = opts.log ?? noopLog;
 		this.clock = opts.clock ?? systemClock;
+		this.timing = new Timing(this.clock);
+		this.contextMeter = new ContextMeter(info => this.emit({type: 'ui', event: {kind: 'context', ...info}}), this.log);
+		this.failures = new Failures(this.log, this.clock);
+		this.approvals = new Approvals({
+			refusal: () => (this._state === 'closed' ? 'closed' : this.pending ? 'interrupted' : undefined),
+			handle: () => this.handle,
+			hold: () => this.timer.hold(),
+			answered: id => this.timing.toolAllowed(id),
+			emit: e => this.emit(e),
+			redact: opts.redact,
+			log: this.log,
+			...(opts.savedApprovals && {saved: opts.savedApprovals}),
+			...(opts.onRemember && {onRemember: opts.onRemember}),
+		});
 		this._sessionId = opts.initialResume;
 		if (opts.initialMode && MODE_CYCLE.includes(opts.initialMode)) this._mode = opts.initialMode;
-		for (const key of opts.savedApprovals ?? []) this.saved.add(key);
 	}
 
 	get state(): ChatState {
@@ -258,7 +152,7 @@ export class ChatSession implements ChatController, PermissionPrompter {
 	}
 
 	get rateLimit(): RateLimitInfo | undefined {
-		return this._rateLimit;
+		return this.failures.rateLimit;
 	}
 
 	get mode(): ChatMode {
@@ -270,7 +164,7 @@ export class ChatSession implements ChatController, PermissionPrompter {
 	}
 
 	get context(): ContextInfo | undefined {
-		return this._context;
+		return this.contextMeter.info;
 	}
 
 	get plan(): readonly PlanItem[] {
@@ -281,7 +175,7 @@ export class ChatSession implements ChatController, PermissionPrompter {
 		if (this._state === 'closed') return;
 		const handle = this.handle;
 		if (handle) {
-			void this.applyRouted(handle, apply).then(ok => settled?.(ok && !this.lost(handle)));
+			void applyRouted(handle.q, apply, this.log).then(ok => settled?.(ok && !this.lost(handle)));
 		} else {
 			settled?.(true);
 		}
@@ -311,11 +205,11 @@ export class ChatSession implements ChatController, PermissionPrompter {
 	}
 
 	get usage(): ChatUsage {
-		return {main: {...this.meter.total.main}, agents: {...this.meter.total.agents}};
+		return this.contextMeter.usage;
 	}
 
 	get tasks(): readonly TaskInfo[] {
-		return [...this._tasks.values()].reverse();
+		return this.taskList.items;
 	}
 
 	async stopTask(id: string): Promise<void> {
@@ -359,7 +253,7 @@ export class ChatSession implements ChatController, PermissionPrompter {
 		return this._commands;
 	}
 	get pendingPermissions(): readonly PermissionRequest[] {
-		return this.queue.map(e => e.req);
+		return this.approvals.waiting;
 	}
 
 	subscribe(cb: (e: ChatEvent) => void): () => void {
@@ -390,7 +284,7 @@ export class ChatSession implements ChatController, PermissionPrompter {
 			this.lockHeld = true;
 		}
 		this.clearIdleTimer();
-		if (this.handle && this.opts.preferAccount && !this.hasRunningTasks()) {
+		if (this.handle && this.opts.preferAccount && !this.taskList.running) {
 			let back = false;
 			try {
 				back = this.opts.preferAccount();
@@ -402,7 +296,7 @@ export class ChatSession implements ChatController, PermissionPrompter {
 				this.dropHandle();
 			}
 		}
-		if (this.handle && !this.hasRunningTasks() && this.opts.respawn?.()) {
+		if (this.handle && !this.taskList.running && this.opts.respawn?.()) {
 			this.log.info('sandbox changing');
 			this.dropHandle();
 		}
@@ -415,21 +309,7 @@ export class ChatSession implements ChatController, PermissionPrompter {
 			throw err;
 		}
 		this.firstOutput = {at: Date.now(), warm};
-		this.authFailed = false;
-		this.turnError = undefined;
-		this.pending = undefined;
-		this.thinkingStart = undefined;
-		this.thinkingEnd = undefined;
-		this.setState('running');
-		this.turnStartedAt = Date.now();
-		this.turnUsageFrom = this.usage;
-		this.turnPeak = 0;
-		this.turnColdCache = undefined;
-		this.stats = new TurnStats();
-		this.turnClockStart = this.clock.now();
-		this.log.info('turn started', {chars: text.length, contextChars: context?.length ?? 0, time: time !== undefined});
-		this.turnHandle = handle;
-		this.armTurnTimer(this.timeoutMs);
+		this.startTurn(handle, {chars: text.length, contextChars: context?.length ?? 0, time: time !== undefined});
 		if (this.opts.route && !command && !text.startsWith('/')) {
 			this.emit({type: 'sent', text, ...(context !== undefined && {context})});
 			this.startRouting(handle, text, lead, images);
@@ -467,12 +347,12 @@ export class ChatSession implements ChatController, PermissionPrompter {
 		let applied = false;
 		try {
 			if (this.lost(handle)) return;
-			if (result?.apply && !cut) applied = await this.applyRouted(handle, result.apply);
+			if (result?.apply && !cut) applied = await applyRouted(handle.q, result.apply, this.log);
 			if (this.lost(handle)) {
 				applied = false;
 				return;
 			}
-			const info: RouteInfo = cut ? this.keptRoute() : (result?.info ?? {outcome: 'off'});
+			const info: RouteInfo = cut ? keptRoute(this._route) : (result?.info ?? {outcome: 'off'});
 			this._route = info;
 			const previous = cut ? undefined : result?.previous;
 			this.emit({type: 'route', route: info, ...(previous !== undefined && {previous}), source: 'message'});
@@ -484,41 +364,12 @@ export class ChatSession implements ChatController, PermissionPrompter {
 		}
 	}
 
-	private keptRoute(): RouteInfo {
-		const prev = this._route;
-		if (!prev || prev.outcome === 'off') return {outcome: 'off'};
-		return {
-			outcome: 'kept',
-			...(prev.main !== undefined && {main: prev.main}),
-			...(prev.rated !== undefined && {rated: prev.rated}),
-			...(prev.pinned !== undefined && {pinned: prev.pinned}),
-		};
-	}
-
-	private async applyRouted(handle: Handle, apply: RouteApply): Promise<boolean> {
-		const q = handle.q;
-		const bounded = async (what: string, run: (() => Promise<unknown>) | undefined): Promise<boolean> => {
-			if (!run) return false;
-			try {
-				await within(run(), ROUTE_APPLY_MS);
-				return true;
-			} catch (err) {
-				this.log.warn('route apply failed', {what, errClass: errClass(err)});
-				return false;
-			}
-		};
-		let ok = true;
-		if (apply.model !== undefined) ok = (await bounded('model', q.setModel && (() => q.setModel!(apply.model ?? undefined)))) && ok;
-		if (apply.effort !== undefined) ok = (await bounded('effort', q.applyFlagSettings && (() => q.applyFlagSettings!({effortLevel: apply.effort})))) && ok;
-		return ok;
-	}
-
 	private lost(handle: Handle): boolean {
 		return this._state === 'closed' || this.handle !== handle;
 	}
 
 	private cacheInfo(): CacheInfo {
-		const last = this.meter.lastMain;
+		const last = this.contextMeter.meter.lastMain;
 		return {
 			...(last && {lastMainAt: last.at, lastContext: last.context}),
 			sessionKnown: this._sessionId !== undefined,
@@ -543,21 +394,7 @@ export class ChatSession implements ChatController, PermissionPrompter {
 	}
 
 	private pushUser(handle: Handle, text: string, command: boolean, priority?: 'next', lead: string[] = [], images: Images = []): void {
-		const blocks = [
-			...lead.map(t => ({type: 'text' as const, text: t})),
-			...images.map(i => ({type: 'image' as const, source: {type: 'base64' as const, media_type: i.mediaType, data: i.data}})),
-			{type: 'text' as const, text},
-		];
-		const message: SDKUserMessage = {
-			...(priority && {priority}),
-			type: 'user',
-			message: {role: 'user', content: blocks.length > 1 ? blocks : text},
-			parent_tool_use_id: null,
-			uuid: randomUUID(),
-			session_id: this._sessionId ?? '',
-			origin: {kind: 'human'},
-			...(!command && text.startsWith('/') && {client_composed: true as const}),
-		};
+		const message = userMessage({text, command, session: this._sessionId ?? '', lead, images, ...(priority && {priority})});
 		if (handle.held) handle.held.push(message);
 		else handle.input.push(message);
 	}
@@ -582,7 +419,7 @@ export class ChatSession implements ChatController, PermissionPrompter {
 	}
 
 	private limitTurn(kind: FailureKind): void {
-		this.endTurn(kind === 'context' ? 'context' : 'limit', this.failureText(kind), kind);
+		this.endTurn(kind === 'context' ? 'context' : 'limit', this.failures.message(kind), kind);
 	}
 
 	async interrupt(): Promise<void> {
@@ -625,80 +462,39 @@ export class ChatSession implements ChatController, PermissionPrompter {
 	}
 
 	answerPermission(id: string, decision: PermissionDecision): boolean {
-		const entry = this.queue.find(e => e.req.id === id);
-		if (!entry) return false;
-		if (decision.kind === 'answers' && entry.req.kind !== 'question') return false;
-		if (decision.kind === 'allow' && entry.req.kind !== 'tool') return false;
-		this.settle(entry, decision);
-		return true;
+		return this.approvals.answer(id, decision);
 	}
 
 	hasApproved(key: string): boolean {
-		return this.approved.has(key) || this.saved.has(key);
+		return this.approvals.hasApproved(key);
 	}
 
 	forget(key: string): void {
-		this.approved.delete(key);
-		this.saved.delete(key);
+		this.approvals.forget(key);
 	}
 
 	remember(key: string): void {
-		if (!this.saved.has(key)) {
-			this.saved.add(key);
-			this.opts.onRemember?.(key);
-		}
-		this.approved.delete(key);
-		if (this.approved.size >= MAX_APPROVED) {
-			const oldest = this.approved.values().next().value;
-			if (oldest !== undefined) this.approved.delete(oldest);
-		}
-		this.approved.add(key);
+		this.approvals.remember(key);
 	}
 
 	audit(entry: AuditEntry): void {
-		this.log.info('permission audit', {outcome: entry.outcome, tool: entry.toolName});
-		this.emit({type: 'audit', entry: {...entry, summary: this.opts.redact(entry.summary)}});
+		this.approvals.audit(entry);
 	}
 
 	request(req: PermissionRequest, signal: AbortSignal): Promise<PermissionDecision> {
-		const cancelNow = (cause: CancelCause): Promise<PermissionDecision> => {
-			this.log.info('permission cancelled', {tool: toolNameOf(req), cause, queued: false});
-			this.audit({outcome: 'cancelled', toolName: toolNameOf(req), summary: summaryOf(req)});
-			return Promise.resolve({kind: 'cancel', cause});
-		};
-		if (this._state === 'closed') return cancelNow('closed');
-		if (this.pending) return cancelNow('interrupted');
-		if (signal.aborted) return cancelNow('aborted');
-		if (this.queue.length >= MAX_QUEUE) return cancelNow('replaced');
+		return this.approvals.request(req, signal);
+	}
 
-		return new Promise<PermissionDecision>(resolve => {
-			const onAbort = () => {
-				const e = this.queue.find(x => x.req.id === req.id);
-				if (e) this.settle(e, {kind: 'cancel', cause: 'aborted'});
-			};
-			signal.addEventListener('abort', onAbort, {once: true});
-			const entry: Entry = {
-				req,
-				resolve,
-				handle: this.handle,
-				detach: () => signal.removeEventListener('abort', onAbort),
-				at: Date.now(),
-			};
-			this.queue.push(entry);
-			this.log.info('permission requested', {tool: toolNameOf(req), kind: req.kind, queued: this.queue.length});
-			if (this.queue.length === 1) this.permissionHold = this.holdTurnTimer();
-			this.emit({type: 'permission-requested', request: req, pending: this.queue.length});
-		});
+	holdTurnTimer(): () => void {
+		return this.timer.hold();
 	}
 
 	reset(): void {
 		if (this._state === 'closed') throw new Error('The chat is closed');
 		if (this._state === 'running') throw new Error('Cannot start a new session while a request is running');
 		this.dropHandle();
-		this.approved.clear();
-		this.toolStarts.clear();
-		this.thinkingStart = undefined;
-		this.thinkingEnd = undefined;
+		this.approvals.clear();
+		this.timing.reset();
 		if (this._mode !== 'default') {
 			this._mode = 'default';
 			this.emit({type: 'mode', mode: 'default'});
@@ -708,10 +504,8 @@ export class ChatSession implements ChatController, PermissionPrompter {
 		this._costUsd = undefined;
 		this._needsNewSession = false;
 		this._route = undefined;
-		this._context = undefined;
+		this.contextMeter.reset();
 		this.planTracker.reset();
-		this.contextLimit = undefined;
-		this.lastContextMain = undefined;
 		this.opts.onReset?.();
 	}
 
@@ -725,8 +519,8 @@ export class ChatSession implements ChatController, PermissionPrompter {
 			this.lockHeld = false;
 			this.opts.turnLock?.release();
 		}
-		this.cancelAll('closed');
-		this.approved.clear();
+		this.approvals.cancelAll('closed');
+		this.approvals.clear();
 		this.clearTimers();
 		this.dropHandle();
 		this.pending = undefined;
@@ -736,30 +530,13 @@ export class ChatSession implements ChatController, PermissionPrompter {
 		this.listeners.clear();
 	}
 
-	private mergeCommands(list: SlashCommandInfo[]): void {
-		const byName = new Map(this._commands.map(c => [c.name, c]));
-		for (const c of list) {
-			if (!isCommandName(c.name)) continue;
-			byName.set(c.name, {...byName.get(c.name), ...c});
-		}
-		this._commands = [...byName.values()].slice(0, MAX_COMMANDS);
-	}
-
 	private fetchCommands(handle: Handle): void {
 		const q = handle.q as {supportedCommands?: () => Promise<unknown>};
 		if (typeof q.supportedCommands !== 'function') return;
 		q.supportedCommands().then(
 			list => {
 				if (this.handle !== handle || !Array.isArray(list)) return;
-				this.mergeCommands(
-					list
-						.filter((c): c is {name: string; description?: unknown; argumentHint?: unknown} => typeof c?.name === 'string')
-						.map(c => ({
-							name: c.name,
-							...(typeof c.description === 'string' && {description: c.description.slice(0, COMMAND_DESCRIPTION_CAP)}),
-							...(typeof c.argumentHint === 'string' && c.argumentHint !== '' && {argumentHint: c.argumentHint.slice(0, COMMAND_HINT_CAP)}),
-						})),
-				);
+				this._commands = mergeCommands(this._commands, readCommands(list));
 			},
 			(error: unknown) => this.log.debug('supported commands unavailable', {err: error}),
 		);
@@ -800,30 +577,30 @@ export class ChatSession implements ChatController, PermissionPrompter {
 				this.log.warn('turn lock busy for a Claude Code turn');
 			}
 		}
-		this.authFailed = false;
-		this.turnError = undefined;
+		this.startTurn(handle, {origin: 'claude-code'});
+	}
+
+	private startTurn(handle: Handle, fields: Record<string, unknown>): void {
+		this.failures.newTurn();
 		this.pending = undefined;
-		this.thinkingStart = undefined;
-		this.thinkingEnd = undefined;
+		this.timing.newTurn();
 		this.setState('running');
 		this.turnStartedAt = Date.now();
-		this.turnUsageFrom = this.usage;
-		this.turnPeak = 0;
-		this.turnColdCache = undefined;
+		this.contextMeter.beginTurn();
 		this.stats = new TurnStats();
 		this.turnClockStart = this.clock.now();
-		this.log.info('turn started', {origin: 'claude-code'});
+		this.log.info('turn started', fields);
 		this.turnHandle = handle;
-		this.armTurnTimer(this.timeoutMs);
+		this.timer.start(this.timeoutMs, () => void this.abortTurn({outcome: 'timeout', error: `Request timed out: no activity for ${Math.round(this.timeoutMs / 1000)} seconds`}, handle));
 	}
 
 	private async pump(handle: Handle): Promise<void> {
 		try {
 			for await (const msg of handle.q) {
 				if (this.handle !== handle) return;
-				this.meter.add(msg, this.clock.now());
-				this.noteContext();
-				this.keepTurnAlive(handle);
+				this.contextMeter.meter.add(msg, this.clock.now());
+				this.contextMeter.note();
+				if (this.turnHandle === handle && this._state === 'running') this.timer.keepAlive(this.timeoutMs);
 				for (const ev of normalize(msg, this.clock)) {
 					if (this.handle !== handle) return;
 					this.onUi(ev, handle);
@@ -835,17 +612,17 @@ export class ChatSession implements ChatController, PermissionPrompter {
 			this.dropHandle();
 			const raw = err instanceof Error ? err.message : String(err);
 			this.failTurn(
-				this.authFailed ? AUTH_MESSAGE : mapFailure(raw, this.opts.redact).message,
-				this.authFailed ? undefined : this.classifyTurn(raw),
+				this.failures.authFailed ? AUTH_MESSAGE : mapFailure(raw, this.opts.redact).message,
+				this.failures.authFailed ? undefined : this.failures.classify(raw),
 			);
 			return;
 		}
 		if (this.handle !== handle) return;
-		this.log.warn('sdk stream ended unexpectedly', {authFailed: this.authFailed});
+		this.log.warn('sdk stream ended unexpectedly', {authFailed: this.failures.authFailed});
 		this.dropHandle();
 		this.failTurn(
-			this.authFailed ? AUTH_MESSAGE : 'Claude request failed: the session ended unexpectedly',
-			this.authFailed ? undefined : this.classifyTurn(undefined),
+			this.failures.authFailed ? AUTH_MESSAGE : 'Claude request failed: the session ended unexpectedly',
+			this.failures.authFailed ? undefined : this.failures.classify(undefined),
 		);
 	}
 
@@ -861,62 +638,20 @@ export class ChatSession implements ChatController, PermissionPrompter {
 		if (ev.kind === 'session') {
 			this._sessionId = ev.sessionId;
 			this._model = ev.model ?? this._model;
-			if (ev.slashCommands) this.mergeCommands(ev.slashCommands.map(name => ({name})));
-		} else if (ev.kind === 'api-error' && ev.code === 'authentication_failed') {
-			if (!this.authFailed) this.log.warn('authentication failed');
-			this.authFailed = true;
+			if (ev.slashCommands) this._commands = mergeCommands(this._commands, ev.slashCommands.map(name => ({name})));
 		}
-		if (ev.kind === 'api-error') this.turnError = {code: ev.code, ...(ev.detail !== undefined && {detail: ev.detail})};
-		if (ev.kind === 'rate-limit') this.noteRateLimit(ev.info);
+		this.failures.onUi(ev);
 		if (ev.kind === 'task') {
-			const known = this._tasks.get(ev.id);
-			this._tasks.set(ev.id, {
-				id: ev.id,
-				status: ev.status,
-				description: ev.description ?? known?.description ?? 'task',
-				background: ev.background ?? known?.background ?? false,
-				startedAt: known?.startedAt ?? Date.now(),
-				...((ev.summary ?? known?.summary) !== undefined && {summary: ev.summary ?? known?.summary}),
-				...((ev.taskType ?? known?.taskType) !== undefined && {taskType: ev.taskType ?? known?.taskType}),
-				...((ev.toolUseId ?? known?.toolUseId) !== undefined && {toolUseId: ev.toolUseId ?? known?.toolUseId}),
-				...((ev.subagentType ?? known?.subagentType) !== undefined && {subagentType: ev.subagentType ?? known?.subagentType}),
-			});
-			if (this._tasks.size > MAX_TASKS) this._tasks.delete(this._tasks.keys().next().value!);
-			const t = this._tasks.get(ev.id)!;
 			if (ev.status !== 'running') queueMicrotask(() => this.settleIdle());
-			ev = {...ev, background: t.background, description: t.description};
+			ev = this.taskList.update(ev);
 		}
-		this.feedStats(ev);
+		if (this.stats) feedStats(this.stats, ev);
 		if (ev.kind === 'status') {
 			const wasCompacting = this.compacting;
 			this.compacting = ev.status === 'compacting';
 			if (wasCompacting && ev.status === null) queueMicrotask(() => this.refreshContext(handle));
 		}
-		if (ev.kind === 'tool-use') {
-			const at = this.clock.now();
-			this.toolStarts.set(ev.toolUseId, at);
-			if (this.toolStarts.size > MAX_TOOL_STARTS) this.toolStarts.delete(this.toolStarts.keys().next().value!);
-			ev = {...ev, at};
-		} else if (ev.kind === 'tool-result') {
-			const start = this.toolStarts.get(ev.toolUseId);
-			if (start !== undefined) {
-				this.toolStarts.delete(ev.toolUseId);
-				ev = {...ev, durationMs: Math.min(MAX_DURATION_MS, Math.max(0, this.clock.now() - start))};
-			}
-		}
-		if (ev.kind === 'thinking') {
-			// an ended thought without thinking-text must not keep its old start
-			if (this.thinkingEnd !== undefined) this.thinkingStart = this.clock.now();
-			else this.thinkingStart ??= this.clock.now();
-			this.thinkingEnd = undefined;
-		} else if (this.thinkingStart !== undefined && (ev.kind === 'text-delta' || ev.kind === 'tool-input' || ev.kind === 'thinking-text')) {
-			this.thinkingEnd ??= this.clock.now();
-			if (ev.kind === 'thinking-text') {
-				ev = {...ev, durationMs: Math.min(MAX_DURATION_MS, Math.max(0, this.thinkingEnd - this.thinkingStart))};
-				this.thinkingStart = undefined;
-				this.thinkingEnd = undefined;
-			}
-		}
+		ev = this.timing.stamp(ev);
 		if (ev.kind === 'result' && ev.sessionId) this._sessionId = ev.sessionId;
 		if (ev.kind === 'result' && ev.costUsd !== undefined) this._costUsd = ev.costUsd;
 		this.emit({type: 'ui', event: ev});
@@ -932,7 +667,7 @@ export class ChatSession implements ChatController, PermissionPrompter {
 			this.endTurn(outcome, error);
 			return;
 		}
-		if (ev.ok && !this.authFailed) {
+		if (ev.ok && !this.failures.authFailed) {
 			if (ev.queuedTurns !== undefined && ev.queuedTurns > 0) {
 				this.log.info('turn continues', {queued: ev.queuedTurns});
 				return;
@@ -946,52 +681,19 @@ export class ChatSession implements ChatController, PermissionPrompter {
 			return;
 		}
 		const detail = ev.text || (ev.errors ?? []).join('; ') || ev.subtype;
-		if (!this.authFailed) {
-			const kind = this.classifyTurn(detail, ev.terminalReason);
+		if (!this.failures.authFailed) {
+			const kind = this.failures.classify(detail, ev.terminalReason);
 			if (kind) {
 				this.limitTurn(kind);
 				return;
 			}
 		}
-		const failure = this.authFailed ? new Error(AUTH_MESSAGE) : mapFailure(detail, this.opts.redact);
+		const failure = this.failures.authFailed ? new Error(AUTH_MESSAGE) : mapFailure(detail, this.opts.redact);
 		if (failure.message === RESUME_MESSAGE) {
 			this._needsNewSession = true;
 			this.recycle(handle);
 		}
 		this.endTurn('error', failure.message);
-	}
-
-	private classifyTurn(detail: string | undefined, terminalReason?: string): FailureKind | undefined {
-		const cliDetail = this.turnError?.detail ?? detail;
-		return classifyFailure({
-			...(this.turnError !== undefined && {code: this.turnError.code}),
-			...(terminalReason !== undefined && {terminalReason}),
-			...(cliDetail !== undefined && {detail: cliDetail}),
-			...(this._rateLimit !== undefined && {rateLimit: this._rateLimit}),
-		});
-	}
-
-	private failureText(kind: FailureKind): string {
-		const cliText = this.turnError?.detail;
-		return failureMessage(kind, {
-			...(this._rateLimit !== undefined && {rateLimit: this._rateLimit}),
-			...(cliText !== undefined && {cliText}),
-			surface: 'chat',
-			clock: this.clock,
-		});
-	}
-
-	private noteRateLimit(info: RateLimitInfo): void {
-		const prev = this._rateLimit;
-		this._rateLimit = info;
-		const fields = {
-			status: info.status,
-			...(info.type !== undefined && {type: info.type}),
-			...(info.utilization !== undefined && {pct: Math.round(info.utilization * 100)}),
-			...(info.resetsAt !== undefined && {resetsInMin: Math.max(0, Math.round((info.resetsAt * 1000 - this.clock.now()) / 60_000))}),
-		};
-		if (prev?.status !== info.status || prev?.type !== info.type) this.log.info('rate limit', fields);
-		else if (prev.utilization !== info.utilization) this.log.debug('rate limit', fields);
 	}
 
 	private failTurn(message: string, kind?: FailureKind): void {
@@ -1005,10 +707,8 @@ export class ChatSession implements ChatController, PermissionPrompter {
 		if (this._state !== 'running' || this.pending || this.handle !== handle) return;
 		this.pending = p;
 		this.log.info('turn aborting', {outcome: p.outcome});
-		this.cancelAll('interrupted');
-		if (this.turnTimer) clearTimeout(this.turnTimer);
-		this.turnTimer = undefined;
-		this.turnRemaining = undefined;
+		this.approvals.cancelAll('interrupted');
+		this.timer.stop();
 		this.graceTimer = setTimeout(() => {
 			this.graceTimer = undefined;
 			if (this._state !== 'running' || this.handle !== handle) return;
@@ -1023,7 +723,8 @@ export class ChatSession implements ChatController, PermissionPrompter {
 				this.recycle(handle);
 				this.endTurn(p.outcome, p.error);
 			}
-		} catch {
+		} catch (err) {
+			this.log.warn('chat not interrupted', {err});
 		}
 	}
 
@@ -1033,109 +734,31 @@ export class ChatSession implements ChatController, PermissionPrompter {
 		this.clearTimers();
 		this.pending = undefined;
 		this.setState('idle');
-		const from = this.turnUsageFrom;
-		this.turnUsageFrom = undefined;
-		const main = from ? subtract(this.meter.total.main, from.main) : undefined;
-		const agents = from ? subtract(this.meter.total.agents, from.agents) : undefined;
+		const took = this.contextMeter.endTurn();
 		this.log.info('turn ended', {
 			outcome,
 			ms: Date.now() - this.turnStartedAt,
-			...(main &&
-				main.calls > 0 && {
-					calls: main.calls,
-					inputTokens: main.input,
-					cacheWrite: main.cacheWrite,
-					cacheRead: main.cacheRead,
-					outputTokens: main.output,
-					contextPeak: this.turnPeak,
-					...(this.turnColdCache && {coldCache: true}),
-				}),
-			...(agents &&
-				agents.calls > 0 && {
-					agentCalls: agents.calls,
-					agentCacheWrite: agents.cacheWrite,
-					agentCacheRead: agents.cacheRead,
-					agentOutputTokens: agents.output,
-				}),
+			...(took && tookFields(took)),
 			...(failure !== undefined && {failure}),
 			...(error !== undefined && failure === undefined && {reason: clip(this.opts.redact(error))}),
 		});
 		const stats = this.stats;
 		this.stats = undefined;
-		const summary =
-			stats && main && agents ? stats.finish(this.clock.now() - this.turnClockStart, Math.max(0, main.output) + Math.max(0, agents.output)) : undefined;
-		this.emit({type: 'turn-end', outcome, ...(error !== undefined && {error}), ...(summary !== undefined && {summary})});
+		const summary = stats && took ? stats.finish(this.clock.now() - this.turnClockStart, Math.max(0, took.main.output) + Math.max(0, took.agents.output)) : undefined;
+		const usage = took && tookUsage(took);
+		this.emit({type: 'turn-end', outcome, ...(error !== undefined && {error}), ...(summary !== undefined && {summary}), ...(usage && {usage})});
 		this.settleIdle();
 		const handle = this.handle;
-		if (handle) void this.refreshContext(handle);
+		if (handle) this.refreshContext(handle);
 	}
 
-	private feedStats(ev: UiEvent): void {
-		const stats = this.stats;
-		if (!stats) return;
-		if (ev.kind === 'tool-use') stats.use(ev.toolUseId, ev.name, ev.input);
-		else if (ev.kind === 'tool-result') stats.result(ev.toolUseId, ev.isError, ev.patch);
-		else if (ev.kind === 'agent-message') {
-			for (const item of ev.items) {
-				if (item.type === 'tool-use') stats.use(item.toolUseId, item.name, item.input);
-				else if (item.type === 'tool-result') stats.result(item.toolUseId, item.isError, item.patch);
-			}
-		}
-	}
-
-	private setContext(used: number, limit: number | undefined): void {
-		const info: ContextInfo = {used: Math.min(MAX_CONTEXT, Math.max(0, Math.round(used))), ...(limit !== undefined && {limit})};
-		const was = this._context;
-		if (was && was.used === info.used && was.limit === info.limit) return;
-		this._context = info;
-		this.emit({type: 'ui', event: {kind: 'context', ...info}});
-	}
-
-	private noteContext(): void {
-		const last = this.meter.lastMain;
-		if (!last || last === this.lastContextMain) return;
-		this.lastContextMain = last;
-		this.noteTurnContext(last.context);
-		this.setContext(last.context, this.contextLimit);
-	}
-
-	// A turn whose first main call reads nothing from the cache rewrote its whole history (a resume after the cache expired).
-	private noteTurnContext(context: number): void {
-		const from = this.turnUsageFrom;
-		if (!from) return;
-		this.turnPeak = Math.max(this.turnPeak, context);
-		if (this.turnColdCache === undefined) this.turnColdCache = this.meter.total.main.cacheRead === from.main.cacheRead && context >= COLD_CACHE_MIN;
-	}
-
-	private async refreshContext(handle: Handle): Promise<void> {
+	private refreshContext(handle: Handle): void {
 		const ask = handle.q.getContextUsage;
-		if (!ask || this.handle !== handle) return;
-		let timer: NodeJS.Timeout | undefined;
-		try {
-			const timeout = new Promise<never>((_, reject) => {
-				timer = setTimeout(() => reject(new Error('timed out')), CONTEXT_USAGE_MS);
-				timer.unref();
-			});
-			const raw = await Promise.race([ask.call(handle.q, {detail: 'summary'}), timeout]);
-			if (this.handle !== handle) return;
-			const usage = parseContextUsage(raw);
-			if (!usage) return;
-			this.contextLimit = usage.limit;
-			this.setContext(usage.used, usage.limit);
-		} catch (err) {
-			this.log.debug('context usage unavailable', {errClass: errClass(err)});
-		} finally {
-			if (timer) clearTimeout(timer);
-		}
-	}
-
-	private hasRunningTasks(): boolean {
-		for (const t of this._tasks.values()) if (t.status === 'running') return true;
-		return false;
+		if (ask && this.handle === handle) void this.contextMeter.refresh(opts => ask.call(handle.q, opts), () => this.handle === handle);
 	}
 
 	private settleIdle(): void {
-		if (this._state !== 'idle' || this.hasRunningTasks()) return;
+		if (this._state !== 'idle' || this.taskList.running) return;
 		if (this.lockHeld) {
 			this.lockHeld = false;
 			this.opts.turnLock?.release();
@@ -1144,7 +767,7 @@ export class ChatSession implements ChatController, PermissionPrompter {
 		if (this.armIdleCompact()) return;
 		this.idleTimer = setTimeout(() => {
 			this.idleTimer = undefined;
-			if (this._state !== 'idle' || this.hasRunningTasks() || !this.handle) return;
+			if (this._state !== 'idle' || this.taskList.running || !this.handle) return;
 			this.log.info('sdk session closed while idle');
 			this.dropHandle();
 		}, this.opts.idleCloseMs);
@@ -1155,7 +778,7 @@ export class ChatSession implements ChatController, PermissionPrompter {
 	// itself, so the compaction reads the history from the warm cache instead of a later message rewriting all of it.
 	private armIdleCompact(): boolean {
 		const cfg = this.opts.idleCompact;
-		const last = this.meter.lastMain;
+		const last = this.contextMeter.meter.lastMain;
 		if (!cfg || !last || this.idleCompactDone || last.context < cfg.minTokens) return false;
 		const wait = Math.max(0, last.at + cfg.afterMs - this.clock.now());
 		this.idleTimer = setTimeout(() => {
@@ -1168,8 +791,8 @@ export class ChatSession implements ChatController, PermissionPrompter {
 
 	private runIdleCompact(): void {
 		this.idleCompactDone = true;
-		if (this._state !== 'idle' || this.hasRunningTasks() || !this.handle) return;
-		this.log.info('idle compact', {context: this.meter.lastMain?.context ?? 0});
+		if (this._state !== 'idle' || this.taskList.running || !this.handle) return;
+		this.log.info('idle compact', {context: this.contextMeter.meter.lastMain?.context ?? 0});
 		this.idleCompacting = true;
 		try {
 			this.send('/compact', {command: true});
@@ -1196,106 +819,24 @@ export class ChatSession implements ChatController, PermissionPrompter {
 		const h = this.handle;
 		this.handle = undefined;
 		if (!h) return;
-		this.cancelAll('replaced', h);
+		this.approvals.cancelAll('replaced', h);
 		try {
 			h.input.close();
 		} catch {
+			// quiet: it is closed already
 		}
 		h.ac.abort();
 		try {
 			h.q.close?.();
 		} catch {
+			// quiet: it is closed already
 		}
 	}
 
 	private clearTimers(): void {
-		if (this.turnTimer) clearTimeout(this.turnTimer);
-		if (this.graceTimer) clearTimeout(this.graceTimer);
-		this.turnTimer = undefined;
+		clearTimeout(this.graceTimer);
 		this.graceTimer = undefined;
-		this.turnRemaining = undefined;
-		this.holds = 0;
-		this.holdEpoch++;
-		this.permissionHold = undefined;
-	}
-
-	holdTurnTimer(): () => void {
-		const epoch = this.holdEpoch;
-		let released = false;
-		if (++this.holds === 1) this.pauseTurnTimer();
-		return () => {
-			if (released || epoch !== this.holdEpoch) return;
-			released = true;
-			if (--this.holds === 0) this.resumeTurnTimer();
-		};
-	}
-
-	private armTurnTimer(ms: number): void {
-		const handle = this.turnHandle;
-		if (!handle) return;
-		this.turnDeadline = Date.now() + ms;
-		this.turnTimer = setTimeout(
-			() =>
-				this.abortTurn(
-					{outcome: 'timeout', error: `Request timed out: no activity for ${Math.round(this.timeoutMs / 1000)} seconds`},
-					handle,
-				),
-			ms,
-		);
-		this.turnTimer.unref();
-	}
-
-	private keepTurnAlive(handle: Handle): void {
-		if (!this.turnTimer || this.turnHandle !== handle || this._state !== 'running') return;
-		clearTimeout(this.turnTimer);
-		this.turnTimer = undefined;
-		this.armTurnTimer(this.timeoutMs);
-	}
-
-	private pauseTurnTimer(): void {
-		if (!this.turnTimer) return;
-		clearTimeout(this.turnTimer);
-		this.turnTimer = undefined;
-		this.turnRemaining = Math.max(1, this.turnDeadline - Date.now());
-	}
-
-	private resumeTurnTimer(): void {
-		const remaining = this.turnRemaining;
-		this.turnRemaining = undefined;
-		if (remaining === undefined || this._state !== 'running' || this.pending || this.turnTimer) return;
-		this.armTurnTimer(remaining);
-	}
-
-	private settle(entry: Entry, decision: PermissionDecision): void {
-		const i = this.queue.indexOf(entry);
-		if (i < 0) return;
-		this.queue.splice(i, 1);
-		entry.detach();
-		const tool = toolNameOf(entry.req);
-		this.log.info('permission resolved', {
-			tool,
-			kind: entry.req.kind,
-			decision: decision.kind,
-			...(decision.kind === 'allow' && {always: decision.always === true}),
-			...(decision.kind === 'cancel' && {cause: decision.cause}),
-			ms: Date.now() - entry.at,
-		});
-		if (entry.req.kind === 'tool' && this.toolStarts.has(entry.req.id)) this.toolStarts.set(entry.req.id, this.clock.now());
-		this.emit({type: 'permission-resolved', id: entry.req.id, pending: this.queue.length});
-		this.audit({outcome: outcomeOf(entry.req, decision), toolName: tool, summary: summaryOf(entry.req)});
-		if (this.queue.length === 0) {
-			const release = this.permissionHold;
-			this.permissionHold = undefined;
-			release?.();
-		}
-		entry.resolve(decision);
-	}
-
-	private cancelAll(cause: CancelCause, handle?: Handle): void {
-		for (const entry of [...this.queue]) {
-			if (handle && entry.handle !== handle) continue;
-			this.settle(entry, {kind: 'cancel', cause});
-		}
+		this.timer.clear();
 	}
 
 	private setState(state: ChatState): void {
@@ -1307,7 +848,8 @@ export class ChatSession implements ChatController, PermissionPrompter {
 		for (const cb of [...this.listeners]) {
 			try {
 				cb(e);
-			} catch {
+			} catch (err) {
+				this.log.warn('chat listener failed', {err});
 			}
 		}
 	}

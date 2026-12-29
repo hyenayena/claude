@@ -37,7 +37,7 @@ export function buildAutoMode(p: AutoModeInput): AutoMode {
 			'$defaults',
 			"Organization: yena, a single user's developer assistant (a terminal app). Primary use: software development on the user's own projects.",
 			p.sandboxed
-				? "Host containment: Claude Code runs as root inside yena's Docker container. Bash runs in Claude Code's bubblewrap sandbox: it writes only to the trusted locations below and /tmp, reads of secrets are denied, and the network reaches only github.com and registry.npmjs.org. The user's host machine and home are outside the container."
+				? "Host containment: Claude Code runs as root inside yena's Docker container. Bash runs in Claude Code's bubblewrap sandbox: it writes only to the trusted locations below and /tmp, reads of secrets are denied, yena's service and its data are hidden, and every new network host is judged by itself. The user's host machine and home are outside the container."
 				: "Host containment: Claude Code runs as root inside yena's Docker container. Bash runs without a sandbox: it can write anywhere in the container, including the user's other projects under the mounted workplace, and reach any network host; only yena's policy hook and the rules below limit it. The user's host machine and home are outside the container.",
 			`Trusted local working locations: ${join(places)}.`,
 			"Source control: github.com/hyenayena and every repository under it (yena and its modules); the user's other projects push to their own configured remotes.",

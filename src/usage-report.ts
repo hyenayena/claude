@@ -155,7 +155,7 @@ async function recentFiles(projectsDir: string, since: number): Promise<{file: s
 			const st = await stat(file);
 			if (st.isFile() && st.mtimeMs >= since) out.push({file, id, agent});
 		} catch {
-			// A transcript removed while listing is skipped.
+			// quiet: a transcript removed while listing is skipped
 		}
 	};
 	for (const project of await listDir(projectsDir)) {

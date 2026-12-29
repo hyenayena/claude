@@ -7,11 +7,10 @@ MODULE_DIR=$(cd "$(dirname "$0")/.." && pwd)
 PROJECT_DIR=$(cd "$MODULE_DIR/../.." && pwd)
 DATA_DIR="${YENA_DATA:-$PROJECT_DIR/.yena}/claude"
 BIN="$MODULE_DIR/.runtime/node_modules/.bin/claude"
-STAMP="$MODULE_DIR/.runtime/.last-update"
 
-# Fetch the latest version if missing or not checked in the last 24h.
-# If the update fails (e.g. offline), keep using the installed one.
-if [ ! -x "$BIN" ] || [ -z "$(find "$STAMP" -mmin -1440 2>/dev/null)" ]; then
+# Install the version the module names when it is missing or another one is there.
+# If that fails (e.g. offline), keep using the installed one.
+if [ ! -x "$BIN" ] || ! cmp -s "$MODULE_DIR/runtime/package-lock.json" "$MODULE_DIR/.runtime/package-lock.json"; then
 	"$MODULE_DIR/bin/install" || [ -x "$BIN" ]
 fi
 
@@ -84,7 +83,7 @@ fi
 export CLAUDE_CONFIG_DIR="$CLAUDE_DIR"
 # Load CLAUDE.md from --add-dir folders the user adds; the hub's own instructions come through the prompt below
 export CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1
-# Updates are handled above, not by Claude Code itself
+# The version is the one runtime/package-lock.json names; Claude Code does not update itself
 export DISABLE_AUTOUPDATER=1
 
 # Keep Claude from writing its files into the project (e.g. via /init or memory edits)

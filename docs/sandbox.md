@@ -1,15 +1,16 @@
 # Bash sandbox
 
-Runs the chat's Bash in Claude Code's sandbox (bubblewrap and socat). Optional, off by default as in Claude Code. Code: `src/chat/sandbox.ts`. Back to the [README](../README.md).
+Runs the chat's Bash in Claude Code's sandbox (bubblewrap and socat). On by default: inside it a command may do anything, and what it must not reach is not there. Code: `src/chat/sandbox.ts`. Back to the [README](../README.md).
 
-Setting: `Bash sandbox` in the `Claude` tab (`chatSandbox: 'on'` in `state.json`). It applies to new chats. The [sandbox mode](permissions.md#sandbox-mode) turns the sandbox on for as long as a chat is in it, whatever the setting.
+Setting: `Bash sandbox` in the `Claude` tab (`chatSandbox: 'off'` in `state.json` turns it off). It applies to new chats. The [sandbox mode](permissions.md#sandbox-mode) turns the sandbox on for as long as a chat is in it, whatever the setting.
 
-| | Off (default) | On |
+| | Off | On (default) |
 |---|---|---|
 | Where Bash runs | Directly in the container | In bubblewrap |
 | Prompts and the policy hook | Yes | Yes |
 | Writes | Anywhere the container can | See [Writes](#writes) |
-| Network | Any host | GitHub and npm; any other host asks |
+| Network | Any host | Any host; the [sandbox mode](permissions.md#sandbox-mode) asks about a new one |
+| yena's service, other chats' folders, the ssh-agent | Reachable: a command can act as you | Hidden |
 | Credential variables | Inherited | Removed |
 
 `allowUnsandboxedCommands` and `autoAllowBashIfSandboxed` are off, so sandboxed Bash still goes through the prompts and the [policy hook](permissions.md).
@@ -31,17 +32,17 @@ Claude Code lets sandboxed commands write to the working directory and every add
 Closed:
 
 - the secrets the file tools are denied: claude credentials, accounts, `state.json`, login files, transcripts and history;
-- the account module's secret dirs, the project and host state dirs, `~/.ssh`, `./.yena`;
+- everything else under the data root but the md hub and yena's logs, the run folders in `/tmp` (the service's socket is there), the host's ssh-agent socket, `~/.ssh`, `./.yena`, `./.yenapi` (`sharedDenied` of the rules module);
 - `/proc`, because start-up environments hold credentials;
 - the chat's own socket folder (`<shell tmp>/session`).
 
-`allowRead` re-opens the host's `logs/` (metadata-only JSON lines). The hook lets a sandboxed command name that folder, as a whole path segment and never with `..`, while the rest of the host state stays refused. Nothing writes there.
+`allowRead` re-opens the host's `logs/` (metadata-only JSON lines). The rest of the host state is not there for a command. Nothing writes there.
 
 ## Credentials and network
 
 - **Variables:** `credentials.envVars` denies `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_CODE_OAUTH_REFRESH_TOKEN` (`SANDBOX_DENIED_ENV`). Claude Code unsets them before every sandboxed command and keeps them for its own API calls.
 - **Why not `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`:** Claude Code then forces the permission mode to `default` and needs a full PID namespace with its own `/proc`, which this unprivileged container cannot mount.
-- **Hosts that pass:** `github.com`, `*.github.com`, `*.githubusercontent.com`, `registry.npmjs.org`. Any other host asks; auto mode refuses it.
+- **Hosts that pass:** `github.com`, `*.github.com`, `*.githubusercontent.com`, `registry.npmjs.org`. In the sandbox mode, where nobody looked at the command, any other host asks. In the default and accept-edits modes the command itself was approved, so its hosts pass. In auto mode Claude Code's classifier judges the host.
 - **Git over ssh** signs through the account module's ssh-agents. The sandbox sets its own `GIT_SSH_COMMAND`, so the account picks the agent through the ssh config it writes, which the image includes.
 - **Unix sockets:** the Linux sandbox can only allow all or none, so with the account module installed `allowAllUnixSockets` is on. **Any new yena socket must live in a folder the sandbox hides.**
 
@@ -53,7 +54,7 @@ Closed:
 ## The container
 
 - **seccomp:** Docker's default profile forbids the namespaces, so `compose.yaml` loads `seccomp.json`: the default plus `clone`/`clone3` with namespace flags, `unshare`, `setns`, `mount`, `umount`, `umount2`, `pivot_root`.
-- **`enableWeakerNestedSandbox`** is on, because the container is unprivileged: its `/proc` is bind-mounted, then read-denied. With the sandbox on, the hook's `environ` word check is off, because it also refused commands that only mention the word; it stays for unsandboxed Bash.
+- **`enableWeakerNestedSandbox`** is on, because the container is unprivileged: its `/proc` is bind-mounted, then read-denied. The hook's [text checks](permissions.md#text-checks-on-bash-commands) are off in the sandbox.
 
 ## Leftovers
 

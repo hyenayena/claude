@@ -1403,8 +1403,8 @@ test('a message sent while Claude Code runs its own turn is refused, so the view
 	assert.throws(() => session.send('two'), /already running/);
 });
 
-test('a turn logs its token counts, subagents apart', async () => {
-	const {session, queries, log} = setup();
+test('a turn logs its token counts, subagents apart, and tells the whole of them', async () => {
+	const {session, queries, log, events} = setup();
 	session.send('x');
 	const usage = {input_tokens: 1, cache_creation_input_tokens: 10, cache_read_input_tokens: 100, output_tokens: 5};
 	queries[0]?.emit({type: 'assistant', parent_tool_use_id: null, message: {id: 'm1', usage, content: []}});
@@ -1418,6 +1418,7 @@ test('a turn logs its token counts, subagents apart', async () => {
 	assert.equal(ended.fields.agentCalls, 2);
 	assert.equal(ended.fields.agentCacheRead, 200);
 	assert.equal(session.usage.agents.output, 10);
+	assert.deepEqual(events.flatMap(e => (e.type === 'turn-end' ? [e.usage] : [])), [{calls: 3, input: 3, cacheWrite: 30, cacheRead: 300, output: 15}]);
 });
 
 test('a turn logs its output tokens, context peak and a cold cache', async () => {

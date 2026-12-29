@@ -41,7 +41,7 @@ export type ClaudeState = {
 	chatMcp?: 'off';
 	chatHooks?: 'on';
 	// Bash in Claude Code's bubblewrap sandbox; off by default, as in Claude Code.
-	chatSandbox?: 'on';
+	chatSandbox?: 'off';
 	chatCompactAt?: number | 'auto';
 	chatSkills?: 'all';
 	chatKeepRunning?: 'on';

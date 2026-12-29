@@ -23,7 +23,7 @@ async function transcriptOf(configDir: string, sessionId: string): Promise<strin
 		try {
 			if ((await stat(file)).isFile()) return file;
 		} catch {
-			// Not in this project folder.
+			// quiet: not in this project folder
 		}
 	}
 	return undefined;

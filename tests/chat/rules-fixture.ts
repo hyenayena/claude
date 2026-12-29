@@ -1,7 +1,7 @@
 import {mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import type {ProjectAccess, ProjectAccessReader} from '../../src/deps/project.js';
+import type {ProjectAccess, ProjectAccessReader} from '../../src/deps/connector.js';
 import {buildScope} from '../../src/policy.js';
 
 export const RULES = '[deny read]\n.env*\n!.env.example\nsecrets/\n[ask read]\nnotes/private.md\n[deny write]\nscripts/\n/compose.yaml\n[ask write]\n/package.json\n**/.git/config\n';

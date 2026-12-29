@@ -4,7 +4,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {after, describe, it} from 'node:test';
 import {createScratch, SCRATCH_ORPHAN_MS, scratchParentOf, sweepScratch} from '../../src/chat/scratch.js';
-import {noopLog} from '../../src/log.js';
+import {noopLog} from '../../src/deps/host.js';
 import {procStart} from '../../src/sessions/proc.js';
 
 const tmp = realpathSync(mkdtempSync(path.join(tmpdir(), 'claude-scratch-')));

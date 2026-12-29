@@ -3,7 +3,8 @@ import net from 'node:net';
 import path from 'node:path';
 import type {CommandBridge, CommandConfirmRequest, CommandRunResult, Logger} from '../../../../src/api.js';
 import type {ChatTuning, LivePatch} from '../chat-prefs.js';
-import {errClass, noopLog} from '../log.js';
+import {noopLog} from '../deps/host.js';
+import {errClass} from '../log.js';
 import {createDecoder, encodeFrame, ProtocolError} from '../runner/protocol.js';
 import type {ClientFrame, DroppedFrame, OpenSpec, RpcCall, RunnerFrame, Snapshot, StatePatch} from '../runner/protocol.js';
 import {RESUME_MESSAGE} from '../session.js';
@@ -674,7 +675,8 @@ export class RemoteChatSession implements ClaudeChatHandle {
 		for (const cb of [...this.listeners]) {
 			try {
 				cb(e);
-			} catch {
+			} catch (err) {
+				this.log.warn('chat listener failed', {err});
 			}
 		}
 	}

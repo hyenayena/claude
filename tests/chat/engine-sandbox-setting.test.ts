@@ -113,20 +113,20 @@ const open = async (state: ClaudeState, problem?: string) => {
 	return {engine, queries, turn};
 };
 
-test('the Bash sandbox is off by default: no check, no warning, Bash is not refused', async () => {
-	const {checked, warnings} = await start({});
+test('with the Bash sandbox setting off: no check, no warning, Bash is not refused', async () => {
+	const {checked, warnings} = await start({chatSandbox: 'off'});
 	assert.equal(checked, 0);
 	assert.ok(!warnings.some(w => /Bash is off/.test(w)));
 });
 
-test('with the Bash sandbox setting on, a sandbox that cannot start turns Bash off', async () => {
-	const {checked, warnings} = await start({chatSandbox: 'on'});
+test('the Bash sandbox is on by default, and one that cannot start turns Bash off', async () => {
+	const {checked, warnings} = await start({});
 	assert.equal(checked, 1);
 	assert.ok(warnings.some(w => /Bash is off in this chat because its sandbox cannot start: unavailable/.test(w)));
 });
 
-test('the sandbox mode turns the sandbox on from the next message, and leaving it turns it off', async () => {
-	const {engine, queries, turn} = await open({});
+test('with the setting off, the sandbox mode turns the sandbox on from the next message, and leaving it turns it off', async () => {
+	const {engine, queries, turn} = await open({chatSandbox: 'off'});
 	await turn('one');
 	assert.equal(queries.at(-1)!.options.sandbox?.enabled, undefined);
 	engine.session.setMode('sandbox');

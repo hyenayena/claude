@@ -10,7 +10,7 @@ const RESULT_CAP = 400;
 
 export type ClassifyResult =
 	| {ok: true; verdict: Verdict; ms: number; tokens: {in: number; out: number}}
-	| {ok: false; reason: 'timeout' | 'error' | 'invalid' | 'aborted'; ms: number};
+	| {ok: false; reason: 'timeout' | 'error' | 'invalid' | 'aborted'; ms: number; /** An answer that cannot be read was paid for too. */ tokens?: {in: number; out: number}};
 
 export type Classifier = {classify(prompt: string, signal?: AbortSignal): Promise<ClassifyResult>};
 
@@ -59,12 +59,13 @@ export function createClassifier(p: {query: ChatQueryFn; options: () => Options;
 			};
 			try {
 				const running = run();
+				// quiet: it is raced below
 				running.catch(() => {});
 				const outcome = await Promise.race([running, stopped]);
 				if (outcome === 'timeout' || outcome === 'aborted') return {ok: false, reason: outcome, ms: ms()};
 				if (outcome === 'error') return {ok: false, reason: 'error', ms: ms()};
 				const verdict = parseVerdict(outcome.text);
-				if (!verdict) return {ok: false, reason: 'invalid', ms: ms()};
+				if (!verdict) return {ok: false, reason: 'invalid', ms: ms(), tokens: outcome.tokens};
 				return {ok: true, verdict, ms: ms(), tokens: outcome.tokens};
 			} catch (err) {
 				p.log.debug('classifier failed', {errClass: errClass(err)});
@@ -75,6 +76,7 @@ export function createClassifier(p: {query: ChatQueryFn; options: () => Options;
 				try {
 					q?.close?.();
 				} catch {
+					// quiet: it is closed already
 				}
 			}
 		},

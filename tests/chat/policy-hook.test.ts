@@ -5,7 +5,7 @@ import path from 'node:path';
 import {after, test} from 'node:test';
 import {createPolicyHook, policyHooks, webKey} from '../../src/chat/policy-hook.js';
 import {createLeftoverSweeper} from '../../src/chat/sandbox-leftovers.js';
-import {noopLog} from '../../src/log.js';
+import {noopLog} from '../../src/deps/host.js';
 import {POLICY_DENY, scratchDenied} from '../../src/chat/permission.js';
 import {buildScope} from '../../src/policy.js';
 
@@ -145,7 +145,7 @@ test('the hook denies Bash commands that read process environments', async () =>
 });
 
 test('with /proc hidden by the sandbox the hook lets commands that name process environments through', async () => {
-	const sandboxed = createPolicyHook(buildScope(paths, path.join(tmp, 'home')), paths.configDir, {procHidden: true});
+	const sandboxed = createPolicyHook(buildScope(paths, path.join(tmp, 'home')), paths.configDir, {sandboxed: true});
 	for (const command of ['cat /proc/1/environ', "grep -n environ src/x.ts", "cat >> notes.md <<'EOF'\nprocess environ\nEOF"]) {
 		const out = (await sandboxed(
 			{hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: {command}, tool_use_id: 't', session_id: 's', transcript_path: '', cwd: projectDir} as never,
@@ -439,13 +439,8 @@ test('the hook allows the own scratch and points shared tmp denials at it', asyn
 	assert.equal(await decision('Read', {file_path: '/tmp/n.txt'}), `deny:${POLICY_DENY.outside}`);
 });
 
-test('the hook denies a recursive search without a limit and passes a bounded one', async () => {
-	assert.equal(await decision('Bash', {command: 'grep -rn foo .'}), `deny:${POLICY_DENY.unboundedSearch}`);
-	assert.equal(await decision('Bash', {command: 'grep -rn foo . | head -40'}), 'pass');
-});
-
-test('in the sandbox the path checks look at the paths a command names, not at text it carries', async () => {
-	const boxed = createPolicyHook(buildScope(paths, path.join(tmp, 'home')), paths.configDir, {sandboxed: true, procHidden: true});
+test('in the sandbox the text of a command is not judged for secrets: the sandbox hides them', async () => {
+	const boxed = createPolicyHook(buildScope(paths, path.join(tmp, 'home')), paths.configDir, {sandboxed: true});
 	const verdict = async (command: string) => {
 		const out = (await boxed({hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: {command}, tool_use_id: 't', session_id: 's', transcript_path: '', cwd: projectDir} as never, 't', opts)) as {
 			hookSpecificOutput?: {permissionDecision?: string; permissionDecisionReason?: string};
@@ -460,9 +455,6 @@ test('in the sandbox the path checks look at the paths a command names, not at t
 	]) {
 		assert.equal(await verdict(command), 'pass', command);
 		assert.match(await decision('Bash', {command}), /^deny:/, `${command} without the sandbox`);
-	}
-	for (const command of [`cat ${path.join(paths.configDir, '.credentials.json')}`, 'cat ~/.claude.json', `ls ${path.join(paths.configDir, 'backups')}`]) {
-		assert.equal(await verdict(command), `deny:${POLICY_DENY.authFiles}`, command);
 	}
 	const doc = `sed -n 1,40p ${path.join(dataDir, 'md', 'architecture', 'claude', 'accounts.md')}`;
 	assert.equal(await verdict(doc), 'pass', 'a doc named accounts.md is not the accounts store');

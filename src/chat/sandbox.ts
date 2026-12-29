@@ -2,7 +2,7 @@ import {spawnSync} from 'node:child_process';
 import {accessSync, constants, readdirSync} from 'node:fs';
 import {homedir} from 'node:os';
 import path from 'node:path';
-import type {ProjectAccess} from '../deps/project.js';
+import type {ProjectAccess} from '../deps/connector.js';
 import {accountPaths, authStatePath, CONFIG_HISTORY, CONFIG_SECRET, CONFIG_TRANSCRIPTS, hostLogsDir, PLANS_DIR, type PolicyPaths} from '../policy.js';
 
 export const SANDBOX_DOMAINS = ['github.com', '*.github.com', '*.githubusercontent.com', 'registry.npmjs.org'];

@@ -8,7 +8,6 @@ import {ALIAS_TEXT, aliasTarget} from '../instructions.js';
 import {editHint, subagentInstructions} from './instruction-hooks.js';
 import type {ProfileGuard} from './profile-guard.js';
 import {analyzeBash, bashRulesVerdict} from './bash-paths.js';
-import {unboundedSearch} from './bash-bounds.js';
 import {POLICY_ASK, POLICY_DENY, rulesDenied, scratchDenied} from './permission.js';
 
 const AUTH_FILE = /credentials\.json|\.claude\.json|config\/backups|accounts\.json|claude\/accounts(?![\w.-])|claude\/auth\.json/;
@@ -18,18 +17,6 @@ const usesAgent = (command: string, socket: string | undefined): boolean =>
 	AGENT_VAR.test(command) || (socket !== undefined && socket !== '' && (command.includes(socket) || command.includes(path.dirname(socket) + '/')));
 
 const PROC_ENV = /\benviron\b/;
-
-const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-// A readable dir counts only as a whole path segment and never with "..": the sandbox enforces the rest.
-function touchesHostState(command: string, scope: Scope, sandboxed: boolean): boolean {
-	let rest = command;
-	if (sandboxed) {
-		for (const dir of scope.hostStateReadable ?? []) rest = rest.replace(new RegExp(`${escapeRe(dir)}(?![\\w.-])`, 'g'), '');
-		if (rest !== command && command.includes('..')) return true;
-	}
-	return (scope.hostStateDenied ?? []).some(s => rest.includes(s));
-}
 
 export async function outsideReason(scope: Scope, target: unknown): Promise<string> {
 	if (scope.scratch !== undefined && typeof target === 'string' && (await inSharedTmp(target, scope))) {
@@ -56,6 +43,7 @@ export async function readRules(scope: Scope, tool: string, args: Record<string,
 	if (tool === 'Glob') return {};
 	if (own?.read === 'ask') return {ask: true};
 	if (tool !== 'Grep') return {};
+	// quiet: a path that is not there has nothing to ask about
 	const real = await resolveReal(path.resolve(cwd, target)).catch(() => undefined);
 	if (real === undefined) return {};
 	const expansion = await rulesLists(scope, {maxAgeMs: INDEX_MAX_AGE_MS});
@@ -94,7 +82,6 @@ export type PolicyHookOptions = {
 	beforeBash?: () => Promise<void>;
 	/** Why the Bash sandbox cannot start; set, every Bash command is refused instead of running unsandboxed. */
 	noSandbox?: string;
-	procHidden?: boolean;
 	sandboxed?: boolean;
 	bashTracker?: {begin(id: string): void; end(id: string, cwd?: string): Promise<void>};
 	agentRoute?: (input: Record<string, unknown>) => Promise<Record<string, unknown> | undefined>;
@@ -162,6 +149,7 @@ function createCheck(scope: Scope, configDir?: string, hookOpts: PolicyHookOptio
 				if (cls === 'deny-image') return denyWith(POLICY_DENY.image);
 				if (cls === 'deny-rules') return denyWith(rulesDenied(await rulesFor(args.file_path, scope), 'write'));
 				if (config && plans) {
+					// quiet: refused right below
 					const target = await resolveReal(path.resolve(scope.roots[0] ?? '/', args.file_path)).catch(() => undefined);
 					const realConfig = await resolveReal(config).catch(() => config);
 					if (target === undefined) return denyWith(POLICY_DENY.outside);
@@ -193,22 +181,21 @@ function createCheck(scope: Scope, configDir?: string, hookOpts: PolicyHookOptio
 					return allow;
 				}
 				const analysis = analyzeBash(command, typeof input.cwd === 'string' ? input.cwd : (scope.roots[0] ?? '/'));
-				// The sandbox denies reading these paths itself, so in it the checks look at the paths the command names, not at
-				// text it only carries (a heredoc for a task file, a test that mentions a file name); unparsed commands keep the text.
-				const named = hookOpts.sandboxed === true && !analysis.unparsed ? analysis.uses.map(u => u.path).join('\n') : command;
 				for (const use of analysis.uses) {
 					const target = aliasTarget(scope.alias, '/', use.path);
 					if (target !== undefined) return denyWith(ALIAS_TEXT.bash(target));
 				}
-				if (AUTH_FILE.test(named)) return denyWith(POLICY_DENY.authFiles);
-				if (scope.shellDenied?.some(s => named.includes(s))) return denyWith(POLICY_DENY.accountSecrets);
-				if (touchesHostState(named, scope, hookOpts.sandboxed === true)) return denyWith(POLICY_DENY.hostState);
-				if (!hookOpts.procHidden && PROC_ENV.test(command)) return denyWith(POLICY_DENY.procEnv);
-				if (usesAgent(command, scope.agentSocket)) return denyWith(POLICY_DENY.sshAgent);
-				if (projectData && named.includes(projectData)) return denyWith(POLICY_DENY.projectState);
+				// The sandbox hides these places from every command, however it names them. Without it only the text can be read.
+				if (hookOpts.sandboxed !== true) {
+					if (AUTH_FILE.test(command)) return denyWith(POLICY_DENY.authFiles);
+					if (scope.shellDenied?.some(s => command.includes(s))) return denyWith(POLICY_DENY.accountSecrets);
+					if (scope.hostStateDenied?.some(s => command.includes(s))) return denyWith(POLICY_DENY.hostState);
+					if (PROC_ENV.test(command)) return denyWith(POLICY_DENY.procEnv);
+					if (usesAgent(command, scope.agentSocket)) return denyWith(POLICY_DENY.sshAgent);
+					if (projectData && command.includes(projectData)) return denyWith(POLICY_DENY.projectState);
+				}
 				const rules = await bashRulesVerdict(analysis, scope, {sandboxed: hookOpts.sandboxed === true});
 				if (rules.decision === 'deny') return denyWith(rules.askWrite ? POLICY_DENY.rulesBashAsk : POLICY_DENY.rulesBash);
-				if (rules.decision !== 'ask' && unboundedSearch(command)) return denyWith(POLICY_DENY.unboundedSearch);
 				if (hookOpts.beforeBash) {
 					try {
 						await hookOpts.beforeBash();
@@ -224,6 +211,7 @@ function createCheck(scope: Scope, configDir?: string, hookOpts: PolicyHookOptio
 						const verdict = await readRules(scope, 'Read', {file_path: p});
 						return verdict.deny === undefined && verdict.ask !== true && (await readTool('Read', {file_path: p}, opts))?.behavior === 'allow';
 					};
+					// quiet: not known to only read, so the usual check decides
 					if (await onlyReads(command, {cwd: input.cwd, mayRead}).catch(() => false)) return allowed;
 				}
 				return allow;
@@ -232,6 +220,7 @@ function createCheck(scope: Scope, configDir?: string, hookOpts: PolicyHookOptio
 			case 'Task': {
 				const denial = agentDenial(tool, args);
 				if (denial) return denyWith(denial);
+				// quiet: the agent runs with the model it has
 				const updatedInput = await hookOpts.agentRoute?.(args).catch(() => undefined);
 				return updatedInput
 					? {hookSpecificOutput: {hookEventName: 'PreToolUse', permissionDecision: 'allow', updatedInput}}

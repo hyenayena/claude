@@ -24,7 +24,7 @@ import {
 } from '../src/config.js';
 import {buildChatSettings, CHAT_DISALLOWED_TOOLS, CHAT_TOOLS} from '../src/policy.js';
 import type {Credential} from '../src/types.js';
-import {currentTimeZone} from '../src/kit.js';
+import {currentTimeZone} from '../src/deps/core.js';
 
 const SECRET = 'sk-ant-oat-TESTVALUE0123456789abcdef';
 const oauth: Credential = {kind: 'oauth', source: 'env', value: '', passthrough: true};

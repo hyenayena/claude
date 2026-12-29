@@ -8,13 +8,15 @@ import {bindSession, chooseForSession, sessionSubscription, type SessionSub} fro
 import {accountOfCredential, accountsCtx, isSignedOut, liveSecrets, makeRedactor, prepareCredential, registerLogRedaction, requireCredential, SIGNED_OUT_NOTICE, vaultOf, type CredentialOpts} from '../credentials.js';
 import {type ChooseOpts, pinnedAccount} from '../accounts.js';
 import {degradedReason, type ClaudeVault} from '../vault.js';
-import {clip, errClass, noopLog} from '../log.js';
+import {noopLog} from '../deps/host.js';
+import {clip, errClass} from '../log.js';
 import {buildScope} from '../policy.js';
-import {type Expansion, INDEX_MAX_AGE_MS, NO_RULES_NOTICE, rulesInstalled, rulesLists} from '../deps/rules.js';
-import {createOutputStore, sanitizeText} from '../kit.js';
+import {type Expansion, INDEX_MAX_AGE_MS, rulesInstalled, rulesLists} from '../deps/rules.js';
+import {createOutputStore, sanitizeText} from '../deps/core.js';
 import {buildAutoMode} from './auto-mode.js';
 import type {ChatQueryFn, ClaudeState, Credential} from '../types.js';
 import {ChatSession, type RouteResult} from './chat-session.js';
+import {NO_RULES_NOTICE} from '../deps/connector.js';
 import {createConsoleFlags, createConsoleServer, type ConsoleSdk} from './console-tools.js';
 import {createChatCanUseTool} from './permission-bridge.js';
 import {createDeferred} from './deferred.js';
@@ -39,7 +41,7 @@ import {createClassifier} from './classifier.js';
 import type {ChatMode, RouteInfo} from '../deps/chat.js';
 import {applyVerdict, classifierPrompt, decideMain, noteContinuing, Router} from './router.js';
 import {tierMapFromState, type TierMap} from './tiers.js';
-import {narrowReader, PROFILE_LIMITS, type ChatProfile, type TableEntry, type Tier, type Workspace} from '../deps/chat.js';
+import {narrowReader, noteUsage, PROFILE_LIMITS, usageRefusal, type ChatProfile, type TableEntry, type Tier, type ToolScope, type Workspace} from '../deps/chat.js';
 import {createProfileGuard, profileAgents} from './profile-guard.js';
 
 const NO_SANDBOX_MODE = 'Sandbox mode is not available because the Bash sandbox cannot start';
@@ -58,6 +60,7 @@ export type EngineOpen = {
 	// A module chat opened again: what was said at its table.
 	table?: readonly TableEntry[];
 	workspace?: Workspace;
+	tools?: ToolScope;
 };
 
 export type EngineDeps = {
@@ -163,8 +166,8 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 	const wide = await withProjects(resolvePaths(dataDir, deps.moduleDir));
 	// A subchat writes only in its workspace: every reader of the projects below sees no more.
 	const paths = wide.projects ? {...wide, projects: narrowReader(wide.projects, open.workspace)} : wide;
-	ensureMdLinks(paths);
-	restrictDataDirs(paths);
+	ensureMdLinks(paths, log);
+	restrictDataDirs(paths, log);
 	const leftovers = createLeftoverSweeper({dirs: () => [paths.projectDir, ...additionalDirsOf(paths)], log});
 	await leftovers.sweep();
 	let shellRoot: string | undefined;
@@ -210,9 +213,9 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 		io.warn(`Note: ${NO_RULES_NOTICE}`);
 	}
 	const phantom = toolsOn && !profile ? await loadPhantom(dataDir, log) : undefined;
-	// The sandbox is opt-in (the chatSandbox setting); once on, Bash never runs without it. The sandbox mode turns it on
+	// The sandbox is on unless the chatSandbox setting turns it off; while on, Bash never runs without it. The sandbox mode turns it on
 	// too, for as long as the chat is in it.
-	const sandboxOn = toolsOn && state.chatSandbox === 'on';
+	const sandboxOn = toolsOn && state.chatSandbox !== 'off';
 	let checked: {problem: string | undefined} | undefined;
 	const problemNow = (): string | undefined => (checked ??= {problem: (deps.sandboxProblem ?? sandboxProblem)(env.PATH)}).problem;
 	const problem = sandboxOn ? problemNow() : undefined;
@@ -289,7 +292,8 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 	const router = new Router();
 	const flags: {routerOn: boolean; classifierOn: boolean; map: TierMap} = {routerOn: false, classifierOn: true, map: tierMapFromState(state)};
 	const readFlags = (s: ClaudeState): void => {
-		flags.routerOn = s.chatRouter === 'on';
+		// A chat given its work was given its model too.
+		flags.routerOn = s.chatRouter === 'on' && open.tools === undefined;
 		flags.classifierOn = s.chatClassifier !== 'off';
 		flags.map = tierMapFromState(s);
 	};
@@ -348,13 +352,14 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 			};
 		};
 		if (router.pinned !== undefined) return pinnedResult(router.pinned);
-		if (!flags.classifierOn) {
+		if (!flags.classifierOn || usageRefusal('router', 'claude') !== undefined) {
 			if (router.main === undefined) return session.route && session.route.outcome !== 'off' ? {info: routeOff} : undefined;
 			log.info('route', {outcome: 'off', reason: 'classifier-off'});
 			return {...switchTo(undefined), info: routeOff};
 		}
 		started();
 		const r = await classifier.classify(classifierPrompt(router, text), signal);
+		if (r.tokens) noteUsage({provider: 'claude', purpose: 'router', calls: 1, input: r.tokens.in, cacheRead: 0, cacheWrite: 0, output: r.tokens.out, ...(session.sessionId !== undefined && {session: session.sessionId})});
 		if (signal.aborted) return undefined;
 		if (router.pinned !== undefined) return pinnedResult(router.pinned);
 		if (!r.ok) {
@@ -453,6 +458,7 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 				...(routed.model !== undefined && {model: routed.model}),
 				tuning: routed.tuning,
 				...(profile && {profile}),
+				...(open.tools && {tools: open.tools}),
 				env: buildEnv(env, paths, cred, shellRoot, scratch?.dir),
 				...(scratch && {scratch: scratch.dir}),
 				...(phantom && {phantomHint: phantom.hint}),
@@ -499,7 +505,7 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 			hooks: joinHooks(policyHooks(scope, paths.configDir, {
 				...(profile?.loadInstructions !== false && {instructAgents: agentDirs}),
 				bashTracker: leftovers,
-				...(box && {beforeBash: () => sandbox.refresh(), procHidden: true, sandboxed: true}),
+				...(box && {beforeBash: () => sandbox.refresh(), sandboxed: true}),
 				...(problem !== undefined && {noSandbox: problem}),
 				...(guard
 					? {profile: guard}

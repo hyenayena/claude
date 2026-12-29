@@ -24,7 +24,7 @@ export function adoptHubInstructions(hub: string): void {
 	try {
 		adoptInstructions(hub);
 	} catch {
-		// A hub that cannot be written keeps the old name, and instructionsFile finds it.
+		// quiet: a hub that cannot be written keeps the old name, and instructionsFile finds it
 	}
 }
 

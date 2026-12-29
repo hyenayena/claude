@@ -3,7 +3,7 @@ import {type FileHandle, lstat, open, readdir, realpath} from 'node:fs/promises'
 import path from 'node:path';
 import {StringDecoder} from 'node:string_decoder';
 import type {Logger} from '../../../../src/api.js';
-import {noopLog} from '../log.js';
+import {noopLog} from '../deps/host.js';
 import type {ChatEvent, ShellCall, ShellFeed, ShellSnapshot} from '../deps/chat.js';
 
 export const MAX_CALLS = 4;
@@ -86,12 +86,14 @@ export function createShellWatch(opts: ShellWatchOptions): ShellWatch {
 		for (const cb of [...listeners]) {
 			try {
 				cb();
-			} catch {
+			} catch (err) {
+				log.warn('shell listener failed', {err});
 			}
 		}
 	};
 
 	const getRealRoot = (): Promise<string | undefined> => {
+		// quiet: without the folder the panel shows no output
 		realRoot ??= opts.root === undefined ? Promise.resolve(undefined) : realpath(opts.root).catch(() => undefined);
 		return realRoot;
 	};
@@ -116,6 +118,7 @@ export function createShellWatch(opts: ShellWatchOptions): ShellWatch {
 				const slugs = (await readdir(topPath, {withFileTypes: true})).filter(d => d.isDirectory()).slice(0, MAX_SLUGS);
 				for (const slug of slugs) out.push(path.join(topPath, slug.name, session, 'tasks'));
 			} catch {
+				// quiet: the folder is not there yet
 			}
 		}
 		return out;
@@ -166,6 +169,7 @@ export function createShellWatch(opts: ShellWatchOptions): ShellWatch {
 		if (session === undefined || opts.root === undefined) return;
 		knownChain = knownChain.then(async () => {
 			if (closed || (!force && (hasPending() || decoys.size > 0))) return;
+			// quiet: nothing to remember
 			const listing = await list(session).catch(() => []);
 			if (!Array.isArray(listing)) return;
 			if (currentSession() !== session) return;
@@ -210,6 +214,7 @@ export function createShellWatch(opts: ShellWatchOptions): ShellWatch {
 		const handle = tail.handle;
 		tail.handle = undefined;
 		tail.finished = true;
+		// quiet: it was only read
 		void handle?.close().catch(() => {});
 	};
 
@@ -342,6 +347,7 @@ export function createShellWatch(opts: ShellWatchOptions): ShellWatch {
 			await knownChain;
 			let changed = false;
 			const session = currentSession();
+			// quiet: the next round looks again
 			if (session !== undefined && hasPending()) changed = (await discover(session).catch(() => false)) || changed;
 			for (const e of [...entries.values()]) {
 				if (e.state === 'running') changed = (await readOne(e)) || changed;

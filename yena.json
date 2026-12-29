@@ -1,23 +1,31 @@
 {
 	"name": "claude",
-	"version": "0.47.24",
+	"version": "0.48.2",
 	"category": "integration",
 	"description": "Claude Code integration",
+	"deviations": {
+		"skills": "it connects a model; the skills of the other modules teach that model"
+	},
 	"runtime": "node",
 	"entry": "src/index.ts",
+	"host": "^0.11.7",
 	"install": "bin/install",
 	"export": {"deny": ["**"]},
 	"credentials": {
 		"anthropic-key": "write"
 	},
 	"dependencies": {
+		"connector": {
+			"source": "connector",
+			"version": "^0.1.1"
+		},
 		"core": {
 			"source": "core",
 			"version": "^0.23.11"
 		},
 		"chat": {
 			"source": "chat",
-			"version": "^0.7.60"
+			"version": "^0.7.67"
 		},
 		"md": {
 			"source": "md",
@@ -25,7 +33,7 @@
 		},
 		"rules": {
 			"source": "rules",
-			"version": "^0.2.0",
+			"version": "^0.2.4",
 			"optional": true
 		},
 		"account": {

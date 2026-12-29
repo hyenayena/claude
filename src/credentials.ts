@@ -17,18 +17,10 @@ import {
 import {loginPresent} from './login-slot.js';
 import {chooseForSession, type SessionSub} from './session-accounts.js';
 import {migrateAuthState, migrateLegacy} from './migrate.js';
-import {errClass, noopLog} from './log.js';
+import {maskKeys, noopLog} from './deps/host.js';
+import {errClass} from './log.js';
 import type {Credential, CredentialInfo, CredentialKind, CredentialSource} from './types.js';
 import {bundleSecrets, type ClaudeVault, type CredentialBundle, degradedReason, hostVault} from './vault.js';
-
-const SECRET_PATTERNS = [
-	/-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----[\s\S]{0,8192}?(?:-----END [A-Z ]{0,30}PRIVATE KEY-----|$)/g,
-	/sk-ant-[A-Za-z0-9_-]{8,}/g,
-	/\bsk-[A-Za-z0-9]{20,}/g,
-	/\bgh[pousr]_[A-Za-z0-9]{30,}/g,
-	/\bgithub_pat_[A-Za-z0-9_]{20,}/g,
-	/\bAKIA[0-9A-Z]{16}\b/g,
-];
 
 const makeCredential = (kind: CredentialKind, source: CredentialSource, value: string, account?: string, passthrough?: true): Credential => {
 	const cred = {kind, source, ...(account !== undefined && {account}), ...(passthrough && {passthrough})};
@@ -64,6 +56,7 @@ export const refreshLoginInfo = async (opts: CredentialOpts, force = false): Pro
 	try {
 		status = await opts.probeLogin();
 	} catch {
+		// quiet: shown as an unknown login; the command that asks logs it
 	}
 	loginInfo.set(opts.dataDir, {at: now, status});
 };
@@ -132,6 +125,7 @@ const credentialOf = (opts: CredentialOpts, a: Account): Credential => {
 			value = p.value;
 			passthrough = p.passthrough;
 		} catch {
+			// quiet: an account that cannot be used is described without its value
 		}
 	}
 	return makeCredential(a.kind, sourceOf(a), value, a.name, passthrough);
@@ -203,6 +197,7 @@ export const inspectFileMode = async (dataDir: string): Promise<string[]> => {
 				);
 			}
 		} catch {
+			// quiet: a file that is not there has no mode to warn about
 		}
 	}
 	return warnings;
@@ -227,11 +222,12 @@ export const makeRedactor = (
 		}
 		let out = text;
 		for (const v of values) out = out.split(v).join('[redacted]');
-		for (const re of SECRET_PATTERNS) out = out.replace(re, '[redacted]');
+		out = maskKeys(out);
 		if (extra) {
 			try {
 				out = extra(out);
 			} catch {
+				// quiet: the text is redacted by yena's own rules already
 			}
 		}
 		return out;

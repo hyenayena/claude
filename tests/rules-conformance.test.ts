@@ -54,7 +54,7 @@ describe('claude follows the rules module', () => {
 		for (const p of paths.sharedDenied!) assert.ok(box.filesystem.denyRead.includes(p), p);
 		const grokRun = paths.sharedDenied!.find(p => path.basename(p).startsWith('yena-grok-'));
 		assert.ok(grokRun, 'grok\'s key runs are closed');
-		assert.ok(paths.sharedDenied!.includes(path.join(path.dirname(dataDir), 'grok', 'home')), 'grok\'s login is closed');
+		assert.ok(paths.sharedDenied!.includes(path.join(path.dirname(dataDir), 'grok')), 'grok\'s login is closed');
 		assert.ok(!paths.sharedDenied!.some(p => path.basename(p).startsWith('yena-claude-')), 'its own run folder stays open');
 	});
 });

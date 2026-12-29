@@ -1,7 +1,8 @@
-import {mkdirSync, renameSync, rmSync, writeFileSync} from 'node:fs';
+import {rmSync} from 'node:fs';
 import path from 'node:path';
 import type {Logger} from '../../../../src/api.js';
 import type {ChatState} from '../deps/chat.js';
+import {writeFileAtomicSync} from '../deps/host.js';
 
 export type StatusSnapshot = {
 	state: ChatState;
@@ -27,10 +28,7 @@ export function createProcessStatus(dir: string | undefined, log: Logger, pid = 
 		set(line) {
 			if (line === last) return;
 			try {
-				mkdirSync(dir, {recursive: true, mode: 0o700});
-				const tmp = `${file}.tmp`;
-				writeFileSync(tmp, `${line}\n`, {mode: 0o600});
-				renameSync(tmp, file);
+				writeFileAtomicSync(file, `${line}\n`);
 				last = line;
 			} catch (err) {
 				if (!warned) log.warn('process status write failed', {err});

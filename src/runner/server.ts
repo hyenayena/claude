@@ -7,7 +7,7 @@ import type {ChatSession} from '../chat/chat-session.js';
 import type {ChatEvent} from '../deps/chat.js';
 import type {EngineIo, EngineOpen} from '../chat/engine.js';
 import {sendWithTime, type Tier} from '../deps/chat.js';
-import {resolveCommandLine} from '../kit.js';
+import {resolveCommandLine} from '../deps/core.js';
 import {clip, errClass} from '../log.js';
 import {removeLeftoverSocket, type ControlStatus} from '../sessions/control.js';
 import type {ClaudeState} from '../types.js';
@@ -406,9 +406,10 @@ export async function runRunner(opts: RunnerOptions): Promise<RunnerHandle> {
 			if (lingerTimer) clearTimeout(lingerTimer);
 			failPending();
 			if (engine) {
+				// quiet: the session closes right after
 				void engine.session.interrupt().catch(() => undefined);
 				engine.close();
-				await Promise.race([engine.flush().catch(() => undefined), sleep(FLUSH_WAIT_MS)]);
+				await Promise.race([engine.flush().catch((err: unknown) => void log.warn('chat not finished cleanly', {err})), sleep(FLUSH_WAIT_MS)]);
 			}
 			const ms = now() - startedAt;
 			log.info('runner exit', {reason, turns, ms});

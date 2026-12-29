@@ -4,17 +4,14 @@ import type {Logger} from '../../../src/api.js';
 import {isCompactAt, isEffort, isOutputStyle} from './chat-prefs.js';
 import {isTierModel, TIER_STATE_KEYS} from './chat/tiers.js';
 import {TIERS} from './deps/chat.js';
-import {atomicWriteFile} from './fsutil.js';
-import {noopLog} from './log.js';
+import {isModelId} from './deps/connector.js';
+import {noopLog, writeFileAtomic} from './deps/host.js';
 import type {ClaudeState} from './types.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PRINTABLE = /^[\x20-\x7e]+$/;
 const MAX_RULES = 200;
 const MAX_RULE = 2000;
-const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._\[\]-]{0,99}$/;
-
-export const isModelId = (value: string): boolean => MODEL_ID.test(value);
 
 const sanitize = (raw: unknown): ClaudeState => {
 	const state: ClaudeState = {};
@@ -35,7 +32,7 @@ const sanitize = (raw: unknown): ClaudeState => {
 	if (r.chatInputMode === 'vim') state.chatInputMode = 'vim';
 	if (r.chatMcp === 'off') state.chatMcp = 'off';
 	if (r.chatHooks === 'on') state.chatHooks = 'on';
-	if (r.chatSandbox === 'on') state.chatSandbox = 'on';
+	if (r.chatSandbox === 'off') state.chatSandbox = 'off';
 	if (r.chatSkills === 'all') state.chatSkills = 'all';
 	if (r.chatCompactAt === 'auto' || isCompactAt(r.chatCompactAt)) state.chatCompactAt = r.chatCompactAt;
 	if (r.chatKeepRunning === 'on') state.chatKeepRunning = 'on';
@@ -76,7 +73,7 @@ export const createStore = (dataDir: string, log: Logger = noopLog) => {
 		const run = async (): Promise<ClaudeState> => {
 			const next = sanitize({...(await read()), ...patch});
 			try {
-				await atomicWriteFile(file, JSON.stringify(next, null, '\t') + '\n');
+				await writeFileAtomic(file, JSON.stringify(next, null, '\t') + '\n');
 			} catch (err) {
 				const code = (err as {code?: unknown} | null)?.code;
 				log.warn('state write failed', {code: typeof code === 'string' ? code : undefined});
@@ -85,6 +82,7 @@ export const createStore = (dataDir: string, log: Logger = noopLog) => {
 			return next;
 		};
 		const result = chain.then(run, run);
+		// quiet: the caller gets the error
 		chain = result.catch(() => {});
 		return result;
 	};

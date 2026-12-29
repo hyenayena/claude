@@ -50,6 +50,7 @@ export async function addsPrivilegedFrontmatter(file: string, tool: string, args
 	try {
 		before = await readFile(file, 'utf8');
 	} catch {
+		// quiet: a new file has nothing before
 	}
 	const after = contentAfter(before, tool, args);
 	if (after === undefined) return false;

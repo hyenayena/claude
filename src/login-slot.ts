@@ -1,5 +1,4 @@
-import {randomBytes} from 'node:crypto';
-import {lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs';
+import {lstatSync, readFileSync} from 'node:fs';
 import path from 'node:path';
 
 const FILE_MAX = 1024 * 1024;
@@ -8,18 +7,6 @@ export const isRecord = (v: unknown): v is Record<string, unknown> => typeof v =
 
 export const loginCredentialsFile = (configDir: string): string => path.join(configDir, '.credentials.json');
 export const claudeJsonFile = (configDir: string): string => path.join(configDir, '.claude.json');
-
-export function writeAtomic(file: string, data: string): void {
-	mkdirSync(path.dirname(file), {recursive: true, mode: 0o700});
-	const tmp = `${file}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
-	try {
-		writeFileSync(tmp, data, {flag: 'wx', mode: 0o600});
-		renameSync(tmp, file);
-	} catch (err) {
-		rmSync(tmp, {force: true});
-		throw err;
-	}
-}
 
 export function readJson(file: string): unknown {
 	try {

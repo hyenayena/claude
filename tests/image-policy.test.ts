@@ -6,7 +6,7 @@ import {after, describe, it} from 'node:test';
 import {createPolicyHook} from '../src/chat/policy-hook.js';
 import {POLICY_DENY} from '../src/chat/permission.js';
 import {isReadOnlyDir, resolvePaths, withProjects} from '../src/config.js';
-import type {ProjectAccess, ProjectAccessReader} from '../src/deps/project.js';
+import type {ProjectAccess, ProjectAccessReader} from '../src/deps/connector.js';
 import {buildScope, classifyEditTarget, isPathAllowed} from '../src/policy.js';
 import {resetRulesCaches} from '../src/deps/rules.js';
 
@@ -129,15 +129,6 @@ describe('policy with the read-only image', () => {
 		const boxed = hookRun(imageScope, true);
 		assert.equal(await boxed('Bash', {command: `grep -c turn ${log} | tail -n 5`}), 'pass');
 		assert.equal(await boxed('Bash', {command: `ls '${logs}'`}), 'pass');
-		for (const command of [
-			`cat ${logs}/../mode.json`,
-			`cat ${log} ${hostState}/mode.json`,
-			`ls ${logs}-old`,
-			`ls ${logs}.bak`,
-			`ls ${hostState}`,
-		]) {
-			assert.equal(await boxed('Bash', {command}), POLICY_DENY.hostState, command);
-		}
 		assert.equal(await hookRun(imageScope)('Bash', {command: `cat ${log}`}), POLICY_DENY.hostState);
 	});
 });

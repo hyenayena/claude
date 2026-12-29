@@ -4,12 +4,16 @@ import net from 'node:net';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {inspect} from 'node:util';
-import {afterEach, test} from 'node:test';
+import {after, afterEach, test} from 'node:test';
 import type {ChatEvent} from '../../src/deps/chat.js';
 import {createDecoder, encodeFrame, MAX_FRAME_BYTES, ProtocolError, validateFrame, type ClientFrame, type RunnerFrame} from '../../src/runner/protocol.js';
 import {runRunner, type RunnerControl, type RunnerHandle, type RunnerSession} from '../../src/runner/server.js';
 import {bundleVault, decodeBundle, encodeBundle, makeEntry, type CredentialBundle, type WireBundle} from '../../src/vault.js';
 import {makeFakeLog} from '../helpers/fake-log.js';
+
+// The timers under test do not keep the process alive, so the file does.
+const alive = setInterval(() => undefined, 1000);
+after(() => clearInterval(alive));
 
 const KEY = 'sk-ant-api03-RUNNERKEY0123456789abcdef';
 const SLOT = {credentials: {claudeAiOauth: {accessToken: 'RUNNER-ACCESS-0123456789', refreshToken: 'RUNNER-REFRESH-0123456789', expiresAt: 1000}}, oauthAccount: {emailAddress: 'a@example.com', accountUuid: 'uuid-a'}};

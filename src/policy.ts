@@ -4,7 +4,8 @@ import path from 'node:path';
 import type {CanUseTool} from '@anthropic-ai/claude-agent-sdk';
 import type {ModuleDirs} from '../../../src/api.js';
 import type {AccountSecretPaths} from './deps/account.js';
-import type {ProjectAccess, ProjectAccessReader} from './deps/project.js';
+import type {ProjectAccess, ProjectAccessReader} from './deps/connector.js';
+import {withoutTools, type ModelTool, type ToolScope} from './deps/chat.js';
 import {ALIAS, type Alias} from './instructions.js';
 import {rulesIndex, rulesInstalled, rulesVerdict, type RulesIndexReader, type RulesVerdict} from './deps/rules.js';
 
@@ -57,6 +58,23 @@ export const CHAT_TOOLS = [
 	'BashOutput',
 	'KillShell',
 ];
+
+const KINDS: Record<ModelTool, readonly string[]> = {
+	read: ['Read', 'Glob', 'Grep'],
+	write: ['Edit', 'Write'],
+	bash: ['Bash', 'BashOutput', 'KillShell'],
+	web: ['WebFetch', 'WebSearch'],
+};
+// Agents of the CLI's own: a chat that works for another gives work through yena, as every model does, so that it is
+// counted and shown like the rest.
+const AGENTS: readonly string[] = ['Agent', 'SendMessage', 'TaskStop', 'TaskOutput'];
+
+/** The tools of a chat that was given only some kinds of them; no scope leaves them all. */
+export function scopedTools(tools: readonly string[], scope: ToolScope | undefined): string[] {
+	if (scope === undefined) return [...tools];
+	const closed = new Set([...AGENTS, ...withoutTools(scope).flatMap(k => KINDS[k])]);
+	return tools.filter(t => !closed.has(t));
+}
 
 export const CHAT_DISALLOWED_TOOLS = [
 	'NotebookEdit',
@@ -166,6 +184,8 @@ export function buildScope(paths: PolicyPaths, home = homedir()): Scope {
 	const readRoots = [
 		...(paths.sessionTmp ? SESSION_TMP_READ.map(x => path.join(paths.sessionTmp!, x)) : []),
 		...(paths.hostState ? [hostLogsDir(paths.hostState)] : []),
+		// What chats pass to one another (the files module).
+		...(paths.dataDir ? [path.join(path.dirname(path.resolve(paths.dataDir)), 'files', 'shared')] : []),
 	];
 	return {
 		roots: [paths.projectDir, hub, paths.configDir],
@@ -346,6 +366,7 @@ async function selfRooted(list: string[]): Promise<string[]> {
 	const out: string[] = [];
 	for (const item of list) {
 		const abs = path.resolve(item);
+		// quiet: a folder that cannot be resolved is not allowed
 		if ((await resolveReal(abs).catch(() => undefined)) === abs) out.push(abs);
 	}
 	return out;
@@ -369,6 +390,7 @@ export async function inSharedTmp(p: string, scope: Scope): Promise<boolean> {
 export async function rulesFor(p: string, scope: Scope, isDir?: boolean): Promise<RulesVerdict | undefined> {
 	const base = scope.roots[0];
 	if (base === undefined || typeof p !== 'string' || p === '' || p.includes('\0')) return undefined;
+	// quiet: a path that cannot be resolved is refused by the path check
 	const real = await resolveReal(path.resolve(base, p)).catch(() => undefined);
 	return real === undefined ? undefined : rulesVerdict(real, scope, isDir);
 }

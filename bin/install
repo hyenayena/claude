@@ -1,17 +1,29 @@
 #!/bin/sh
-# Installs or updates Claude Code to the latest version in .runtime/
-set -e
+# Installs the Claude Code that runtime/package-lock.json names into .runtime/ (npm checks every package against its
+# hash there), and the module's own dependencies when one is missing. A failed install leaves the old one in place.
+# Another version: npm install --prefix runtime --package-lock-only --save-exact @anthropic-ai/claude-code@<version>
+set -eu
 
 MODULE_DIR=$(cd "$(dirname "$0")/.." && pwd)
+LOCK="$MODULE_DIR/runtime/package-lock.json"
 RUNTIME="$MODULE_DIR/.runtime"
 
-mkdir -p "$RUNTIME"
-echo "Завантажую свіжу версію Claude Code…"
-npm install --prefix "$RUNTIME" --no-audit --no-fund --silent @anthropic-ai/claude-code@latest
-touch "$RUNTIME/.last-update"
-
-if [ -f "$MODULE_DIR/package.json" ] && ! npm ls --prefix "$MODULE_DIR" --omit=dev --depth=0 >/dev/null 2>&1; then
-	npm install --prefix "$MODULE_DIR" --no-audit --no-fund --silent || echo "Failed to install module dependencies"
+if ! cmp -s "$LOCK" "$RUNTIME/package-lock.json"; then
+	new="$RUNTIME.new"
+	rm -rf "$new"
+	trap 'rm -rf "$new"' EXIT
+	mkdir "$new"
+	cp "$MODULE_DIR/runtime/package.json" "$LOCK" "$new/"
+	echo "Installing Claude Code…"
+	# npm does not fail on a platform package that does not match its hash, it deletes it, but only after the install
+	# scripts, and Claude Code's links the binary by then: so the script runs here, when only checked packages are left.
+	npm ci --prefix "$new" --ignore-scripts --no-audit --no-fund --silent
+	node "$new/node_modules/@anthropic-ai/claude-code/install.cjs"
+	"$new/node_modules/.bin/claude" --version
+	rm -rf "$RUNTIME"
+	mv "$new" "$RUNTIME"
 fi
 
-"$RUNTIME/node_modules/.bin/claude" --version
+if ! npm ls --prefix "$MODULE_DIR" --omit=dev --depth=0 >/dev/null 2>&1; then
+	npm install --prefix "$MODULE_DIR" --no-audit --no-fund --silent || echo "Failed to install module dependencies"
+fi

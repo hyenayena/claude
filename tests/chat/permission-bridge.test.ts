@@ -11,6 +11,10 @@ import {type PermissionPrompter, POLICY_ASK, POLICY_DENY, scratchDenied, toolUna
 import {CANCEL_MESSAGE, DENY_MESSAGE, DISMISS_MESSAGE, type AuditEntry, type ChatMode, type PermissionDecision, type PermissionRequest, QUESTION_LIMITS} from '../../src/deps/chat.js';
 import {buildScope} from '../../src/policy.js';
 
+// The timers under test do not keep the process alive, so the file does.
+const alive = setInterval(() => undefined, 1000);
+after(() => clearInterval(alive));
+
 const tmp = realpathSync(mkdtempSync(path.join(tmpdir(), 'claude-bridge-')));
 after(() => rmSync(tmp, {recursive: true, force: true}));
 const projectDir = path.join(tmp, 'project');
@@ -699,7 +703,7 @@ test('sandbox mode: sandboxed commands and edits run without asking; a push, a n
 	assert.equal((await call('SandboxNetworkAccess', {host: 'other.example'}))?.behavior, 'deny');
 });
 
-test('without the sandbox, or in another mode, commands ask and a new address is refused', async () => {
+test('outside the sandbox mode the command is what asks: a sandboxed one reaches any address, and without the sandbox there is no such request', async () => {
 	const off = setup();
 	off.prompter.mode = 'sandbox';
 	await off.call('Bash', {command: 'make'});
@@ -708,6 +712,8 @@ test('without the sandbox, or in another mode, commands ask and a new address is
 	edits.prompter.mode = 'acceptEdits';
 	await edits.call('Bash', {command: 'make'});
 	assert.equal(edits.prompter.requests.length, 1);
-	assert.equal((await edits.call('SandboxNetworkAccess', {host: 'example.com'}))?.behavior, 'deny');
+	assert.equal((await edits.call('SandboxNetworkAccess', {host: 'example.com'}))?.behavior, 'allow');
+	assert.equal((await edits.call('SandboxNetworkAccess', {host: 'a b'}))?.behavior, 'deny');
 	assert.equal(edits.prompter.requests.length, 1);
+	assert.equal((await off.call('SandboxNetworkAccess', {host: 'example.com'}))?.behavior, 'deny');
 });

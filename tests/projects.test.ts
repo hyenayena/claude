@@ -8,7 +8,7 @@ import {createChatCanUseTool} from '../src/chat/permission-bridge.js';
 import {type PermissionPrompter, POLICY_DENY} from '../src/chat/permission.js';
 import type {PermissionRequest} from '../src/deps/chat.js';
 import {buildChatHint, buildOptions, resolvePaths, withProjects} from '../src/config.js';
-import {loadProjectAccess, type ProjectAccess, type ProjectAccessReader} from '../src/deps/project.js';
+import {loadProjectAccess, type ProjectAccess, type ProjectAccessReader} from '../src/deps/connector.js';
 import {buildChatSettings, buildScope, classifyEditTarget, isPathAllowed} from '../src/policy.js';
 
 const tmp = realpathSync(mkdtempSync(path.join(tmpdir(), 'claude-projects-')));

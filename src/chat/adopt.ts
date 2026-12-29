@@ -39,13 +39,13 @@ export function adoptTranscripts(configDir: string, projectDir: string): number 
 				renameSync(path.join(from, n), to);
 				moved++;
 			} catch {
-				// Left where it is; the next call tries again.
+				// quiet: left where it is; the next call tries again
 			}
 		}
 		try {
 			rmdirSync(from);
 		} catch {
-			// Not empty: something other than sessions is kept there.
+			// quiet: not empty, something other than sessions is kept there
 		}
 	}
 	return moved;

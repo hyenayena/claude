@@ -514,7 +514,7 @@ const decodeLine = (line: Buffer, direction: FrameDirection, onDrop?: (info: Dro
 		try {
 			onDrop?.(err.info);
 		} catch {
-			// a failing observer must not end the connection
+			// quiet: a failing observer must not end the connection
 		}
 		return [];
 	}

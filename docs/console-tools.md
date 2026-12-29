@@ -1,6 +1,6 @@
 # Console tools
 
-How the model lists and runs yena console commands from the chat. Code: `src/chat/console-tools.ts`. Back to the [README](../README.md).
+How the model lists and runs yena console commands from the chat. Code: the connector's `console.ts`, the same for every model; `src/chat/console-tools.ts` adds the SDK server and the deferred questions. Back to the [README](../README.md).
 
 When core provides a command bridge (`ctx.commandBridge`), the chat registers an in-process MCP server named `yena`:
 

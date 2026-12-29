@@ -1,5 +1,5 @@
 import type {PermissionDecision, PermissionRequest} from '../deps/chat.js';
-import {sanitizeBlock, sanitizeText} from '../kit.js';
+import {sanitizeBlock, sanitizeText} from '../deps/core.js';
 import {CONSOLE_SERVER_NAME} from '../deps/chat.js';
 import type {PermissionPrompter} from './permission.js';
 
@@ -155,6 +155,7 @@ export function createDeferred(): Deferred {
 		resolve: (prompter, signal) => {
 			// One batch at a time: a second call (a subagent's) waits for the first and then resolves what is left.
 			const prev = resolving ?? Promise.resolve('');
+			// quiet: the batch before told its own caller
 			const mine = prev.catch(() => '').then(() => run(prompter, signal));
 			resolving = mine;
 			return mine;

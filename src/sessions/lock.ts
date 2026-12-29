@@ -1,18 +1,15 @@
-import {randomBytes} from 'node:crypto';
 import {
 	closeSync,
 	constants,
 	fstatSync,
 	openSync,
 	readSync,
-	renameSync,
 	unlinkSync,
-	writeFileSync,
 	writeSync,
 } from 'node:fs';
 import path from 'node:path';
 import type {Logger} from '../../../../src/api.js';
-import {noopLog} from '../log.js';
+import {noopLog, writeFileAtomicSync} from '../deps/host.js';
 import {pidAlive, procStart} from './proc.js';
 
 export type LockKind = 'chat' | 'ask';
@@ -193,6 +190,7 @@ export function acquireLock(opts: AcquireOptions): AcquireResult {
 				try {
 					unlinkSync(file);
 				} catch {
+					// quiet: the error above is the one to tell
 				}
 				throw err;
 			}
@@ -214,16 +212,11 @@ export function acquireLock(opts: AcquireOptions): AcquireResult {
 					const parsed = current && parseLock(current.bytes.toString('utf8'));
 					if (!parsed || !same(parsed, info)) return;
 					const next: LockInfo = {...info, ...patch};
-					const tmp = `${file}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
 					try {
-						writeFileSync(tmp, JSON.stringify(next), {flag: 'wx', mode: 0o600});
-						renameSync(tmp, file);
+						writeFileAtomicSync(file, JSON.stringify(next));
 						info = next;
-					} catch {
-						try {
-							unlinkSync(tmp);
-						} catch {
-						}
+					} catch (err) {
+						log.warn('session lock not updated', {err});
 					}
 				},
 				release: () => {
@@ -240,7 +233,8 @@ export function acquireLock(opts: AcquireOptions): AcquireResult {
 					try {
 						unlinkSync(file);
 						log.debug('session lock', {action: 'released', kind: info.kind, where: info.where});
-					} catch {
+					} catch (err) {
+						log.warn('session lock not removed', {err});
 					}
 				},
 			};
