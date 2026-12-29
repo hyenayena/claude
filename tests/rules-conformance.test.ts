@@ -49,6 +49,8 @@ describe('claude follows the rules module', () => {
 	});
 
 	it('its Bash sandbox closes every shared path to reads', async () => {
+		// The folder of a module that need not be installed here.
+		mkdirSync(path.join(path.dirname(dataDir), 'grok'), {recursive: true});
 		const paths = await policyPaths();
 		const box = buildSandbox(paths, await fx.request.projects!.read(), undefined, fx.paths.home);
 		for (const p of paths.sharedDenied!) assert.ok(box.filesystem.denyRead.includes(p), p);
