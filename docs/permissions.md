@@ -46,7 +46,7 @@ Denials hold as in every mode. `git push` is recognised by the command's text, s
 `src/chat/deferred.ts`. In auto mode, what would ask the user is not asked at once: a call that needs approval (ask rules included), `AskUserQuestion`, a console command's confirmation.
 
 1. The model gets a refusal `Deferred as #N` and goes on with what does not depend on it. Up to 16 requests pile up for the chat.
-2. `mcp__yena__resolve_deferred` (up to 55 minutes) puts the batch to the user, one after another, and reports each.
+2. `mcp__yena__resolve_deferred` puts the batch to the user, one after another, waits for them without end, and reports each.
 3. An approved call goes through once when the model makes it again (`always` is remembered as usual). A denied one is not retried. A question comes back answered. What the user leaves stays deferred.
 
 Deny rules still refuse. The other modes ask as before.
