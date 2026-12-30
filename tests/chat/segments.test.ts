@@ -3,7 +3,7 @@ import {mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync} from '
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
-import {formatCarry} from '../../../chat/src/public.js';
+import {formatCarry} from '../../src/deps/chat.js';
 import {listPrompts, readHistory, readTranscriptDetail} from '../../src/chat/history.js';
 import {createChatSegments} from '../../src/chat/segments.js';
 import {transcriptFile} from '../../src/chat/title.js';

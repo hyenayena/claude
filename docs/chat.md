@@ -72,6 +72,7 @@ All text shown (model output, tool arguments and results, errors, your own input
 
 The model can divide a long chat by topic and fold or delete parts with the tool `segments`; what it does and when a change takes effect is in [connector's docs](../../connector/docs/segments.md). Here (`src/chat/segments.ts`, `src/chat/transcript-view.ts`) a change is written into the transcript between two Claude Code processes:
 
+- **Without a question.** The tool never asks the user, deleting included; a subagent may not call it (`src/chat/permission-bridge.ts`).
 - **A folded segment** stays in the file. The parent link of the message after it passes it, with one line in its place; the old link is kept as `yenaParent`.
 - **A deleted segment** is taken out of the file, with the chats of the subagents it started and Claude Code's notes on it. Nothing brings it back. Files saved by tools (`tool-results/`) and file checkpoints stay.
 - **Thinking after the changed place** gets the type `yena-thinking`, which Claude Code passes over: the API would refuse it there.

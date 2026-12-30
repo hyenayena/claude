@@ -6,6 +6,7 @@ import {after, test} from 'node:test';
 import type {CanUseTool} from '@anthropic-ai/claude-agent-sdk';
 import {createConsoleFlags} from '../../src/chat/console-tools.js';
 import {createChatCanUseTool} from '../../src/chat/permission-bridge.js';
+import {SEGMENTS_TOOL_NAME} from '../../src/chat/segments.js';
 import {bashHighlights} from '../../src/chat/risk.js';
 import {type PermissionPrompter, POLICY_ASK, POLICY_DENY, scratchDenied, toolUnavailableMessage} from '../../src/chat/permission.js';
 import {CANCEL_MESSAGE, DENY_MESSAGE, DISMISS_MESSAGE, type AuditEntry, type ChatMode, type PermissionDecision, type PermissionRequest, QUESTION_LIMITS} from '../../src/deps/chat.js';
@@ -716,4 +717,15 @@ test('outside the sandbox mode the command is what asks: a sandboxed one reaches
 	assert.equal((await edits.call('SandboxNetworkAccess', {host: 'a b'}))?.behavior, 'deny');
 	assert.equal(edits.prompter.requests.length, 1);
 	assert.equal((await off.call('SandboxNetworkAccess', {host: 'example.com'}))?.behavior, 'deny');
+});
+
+test('the chat changes its own segments in every mode without a question, a subagent never', async () => {
+	for (const mode of ['default', 'acceptEdits', 'plan', 'auto'] as const) {
+		const {tool, prompter} = setup();
+		prompter.mode = mode;
+		const run = (agentID?: string) => tool(SEGMENTS_TOOL_NAME, {action: 'delete', parts: [{from: 1, title: 'Old'}]}, {signal: new AbortController().signal, toolUseID: 'u', ...(agentID && {agentID})} as never);
+		assert.equal((await run())?.behavior, 'allow', mode);
+		assert.equal((await run('agent-1'))?.behavior, 'deny', mode);
+		assert.equal(prompter.requests.length, 0, mode);
+	}
 });
