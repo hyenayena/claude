@@ -179,6 +179,13 @@ export async function peekAgentFile(file: string): Promise<{name: string; model?
 	return {name, ...(model !== undefined && {model})};
 }
 
+/** The names of all the agents in the folders, also those the CLI reads and yena passes over. */
+export async function agentNames(dirs: readonly string[]): Promise<string[]> {
+	const names = new Set<string>();
+	for (const dir of dirs) for (const file of await agentFiles(dir)) names.add((await peekAgentFile(file))?.name ?? stemOf(file));
+	return [...names];
+}
+
 export async function buildAgentDefinitions(p: {dirs: readonly string[]; map: TierMap; log: Logger}): Promise<Record<string, AgentDefinition>> {
 	const defs: Record<string, AgentDefinition> = {};
 	const seen = new Set<string>();

@@ -14,8 +14,9 @@ import {
 	GUARD_DENY,
 	MAX_TURNS,
 	scopedTools,
+	type Given,
 } from './policy.js';
-import {CONSOLE_SERVER_NAME, type ChatProfile, type ToolScope} from './deps/chat.js';
+import {CONSOLE_SERVER_NAME, type ChatProfile} from './deps/chat.js';
 import {currentTimeZone} from './deps/core.js';
 import {ROUTER_SYSTEM} from './chat/router.js';
 import type {Logger} from '../../../src/api.js';
@@ -526,10 +527,12 @@ export function buildChatOptions(p: {
 	rulesDenyRead?: string[];
 	autoMode?: AutoMode;
 	phantomHint?: string;
-	/** The only kinds of tools the chat was given. */
-	tools?: ToolScope;
+	/** What the chat was given, when it works for another. */
+	given?: Given;
+	/** Agents it does not see. */
+	hiddenAgents?: readonly string[];
 }): Options {
-	const {canUseTool, tuning, consoleServer, sandbox, scratch, profile, rulesDenyRead, autoMode, phantomHint, tools: _tools, ...rest} = p;
+	const {canUseTool, tuning, consoleServer, sandbox, scratch, profile, rulesDenyRead, autoMode, phantomHint, given, hiddenAgents = [], ...rest} = p;
 	const {maxTurns: _askLimit, ...base} = buildOptions(rest);
 	const full = base.env ?? {};
 	const keep = p.cred.passthrough ? ['CLAUDE_CODE_OAUTH_TOKEN'] : Object.keys(full).filter(k => full[k] === p.cred.value && p.cred.value !== '');
@@ -551,8 +554,8 @@ export function buildChatOptions(p: {
 				...(!profile && p.cred.kind === 'api-key' && {promptCacheTtl: '1h' as const}),
 			},
 			...(sandbox && {sandbox}),
-			tools: scopedTools(CHAT_TOOLS, p.tools).filter(t => !profile || profile.mainTools.includes(t)),
-			disallowedTools: [...CHAT_DISALLOWED_TOOLS],
+			tools: scopedTools(CHAT_TOOLS, given ?? {}).filter(t => !profile || profile.mainTools.includes(t)),
+			disallowedTools: [...CHAT_DISALLOWED_TOOLS, ...hiddenAgents.map(a => `Agent(${a})`)],
 			permissionMode: 'default',
 			canUseTool,
 			...(consoleServer && !profile && {mcpServers: {...base.mcpServers, [CONSOLE_SERVER_NAME]: consoleServer}}),

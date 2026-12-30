@@ -33,11 +33,11 @@ The runner registers no signal, `uncaughtException` or `unhandledRejection` list
 A session is **active** only while it works: a turn, a pending permission, or background tasks it started. An idle chat blocks nobody.
 
 - **One process per data directory works at a time** (`src/sessions/turn-lock.ts`), across terminals, background runners and other yenas.
-- **Inside one process**, yena's service, several chats work side by side: up to 4 at once (`MAX_WORKING`) and 8 open (`MAX_OPEN`, `src/session-hub.ts`).
+- **Inside one process**, yena's service, several chats work side by side, as many as the user wants: only a limit set in the Chat settings (`Chats at once`) refuses one more.
 
 | You do | While | Result |
 |---|---|---|
-| Send in a fifth chat | 4 are working | Refused, `4 chats are working right now…`; the text stays in the input |
+| Send in one more chat | as many as the user's limit are working | Refused, `… chats are working right now…`; the text stays in the input |
 | Send | another process works | Refused, `Another session is working right now…`; the text stays in the input |
 | `chat`, `new`, `resume`, `fork`, `rewind` | another session works | They wait, Esc cancels; a working background chat is attached instead |
 | `ask` | another session works | Refused; an idle chat does not block it |

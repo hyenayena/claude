@@ -77,6 +77,9 @@ export type ChatOpen = {
 	table?: readonly TableEntry[];
 	workspace?: Workspace;
 	tools?: ToolScope;
+	/** The only agents it may call; none given: all of them. */
+	agents?: readonly string[];
+	asksUp?: boolean;
 };
 
 export type ClaudeSource = {
@@ -128,6 +131,8 @@ const openLocal = async (open: ChatOpen, io: OpenEnv, deps: ChatRunDeps): Promis
 			...(open.profile && {profile: open.profile, ...(open.table && {table: open.table})}),
 			...(open.workspace && {workspace: open.workspace}),
 			...(open.tools && {tools: open.tools}),
+			...(open.agents && {agents: open.agents}),
+			...(open.asksUp && {asksUp: true}),
 		},
 		{
 			...deps,

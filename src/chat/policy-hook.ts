@@ -2,7 +2,7 @@ import type {HookCallback, HookCallbackMatcher, HookEvent, HookJSONOutput, SyncH
 import path from 'node:path';
 import {classifyEditTarget, createCanUseTool, globBase, inSharedTmp, PLANS_DIR, resolveReal, rulesFor, type Scope} from '../policy.js';
 import {entriesInside, INDEX_MAX_AGE_MS, onlyReads, rulesLists} from '../deps/rules.js';
-import {agentDenial} from './agent-policy.js';
+import {agentDenial, type AgentGuard} from './agent-policy.js';
 import {addsPrivilegedFrontmatter, isDefinitionPath} from './definition-guard.js';
 import {ALIAS_TEXT, aliasTarget} from '../instructions.js';
 import {editHint, subagentInstructions} from './instruction-hooks.js';
@@ -86,6 +86,8 @@ export type PolicyHookOptions = {
 	bashTracker?: {begin(id: string): void; end(id: string, cwd?: string): Promise<void>};
 	agentRoute?: (input: Record<string, unknown>) => Promise<Record<string, unknown> | undefined>;
 	profile?: ProfileGuard;
+	/** For a chat with a list of agents of its own. */
+	agentGuard?: AgentGuard;
 	/** Agent folders, when the chat's subagents get the hub's instructions. */
 	instructAgents?: readonly string[];
 };
@@ -129,6 +131,8 @@ function createCheck(scope: Scope, configDir?: string, hookOpts: PolicyHookOptio
 				return {hookSpecificOutput: {hookEventName: 'PreToolUse', permissionDecision: 'allow', updatedInput: verdict.input}};
 			}
 		}
+		const notGiven = hookOpts.agentGuard?.(tool, args, input.agent_id);
+		if (notGiven !== undefined) return denyWith(notGiven);
 		switch (tool) {
 			case 'Read':
 			case 'Glob':

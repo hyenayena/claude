@@ -4,7 +4,7 @@ import type {LivePatch} from './chat-prefs.js';
 import {clockTime} from './clock-time.js';
 import {isSubscription, vaultOf, type CredentialOpts} from './credentials.js';
 import {errClass} from './log.js';
-import {MAX_OPEN, MAX_WORKING, TOO_MANY_OPEN, TOO_MANY_WORKING} from './deps/connector.js';
+import {admitWorking} from './deps/connector.js';
 import {runnerSocketPath} from './runner/spawn.js';
 import {makeScrub, type ChatSession, type Tier} from './deps/chat.js';
 import {loadRetiredCredentials} from './deps/account.js';
@@ -77,7 +77,7 @@ export const createSessionHub = (
 
 	let chatsOpen = 0;
 	// The turns of this process's chats: the file lock and the control socket are held while any of them works, so
-	// another yena sees this one busy, while the chats of the service work side by side (at most MAX_WORKING).
+	// another yena sees this one busy, while the chats of the service work side by side.
 	const turns = new Set<{session: () => ChatSession | undefined}>();
 	let shared: TurnLock | undefined;
 	const workingSessions = (): ChatSession[] => [...turns].flatMap(t => {
@@ -231,7 +231,6 @@ export const createSessionHub = (
 
 		routeChat: req => {
 			if (hub.askRunning) throw new Error('An ask is already running');
-			if (chatsOpen >= MAX_OPEN) throw new Error(TOO_MANY_OPEN);
 			const dir = hub.sessionsDir();
 			if (dir) {
 				let seen: ReturnType<typeof readHolder> = {};
@@ -266,7 +265,7 @@ export const createSessionHub = (
 				},
 				acquire() {
 					if (held) return;
-					if (turns.size >= MAX_WORKING) throw new Error(TOO_MANY_WORKING);
+					admitWorking(turns.size);
 					if (turns.size === 0) {
 						const lock = createTurnLock({
 							dir: hub.sessionsDir(),

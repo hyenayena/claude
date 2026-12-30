@@ -253,6 +253,8 @@ export const createClaudeProvider = (hub: SessionHub, deps: ClaudeDeps): ChatPro
 				...(req.profile && {profile: req.profile, ...(req.table && {table: req.table}), attach: false, keep: false}),
 				...(req.workspace && {workspace: req.workspace, attach: false, keep: false}),
 				...(req.tools && {tools: req.tools}),
+				...(req.agents && {agents: req.agents}),
+				...(req.asksUp && {asksUp: true}),
 			};
 			const source = await openSource(open, io, hub.runDeps());
 			if (!source) return undefined;

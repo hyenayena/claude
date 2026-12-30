@@ -10,7 +10,8 @@ import {type ChooseOpts, pinnedAccount} from '../accounts.js';
 import {degradedReason, type ClaudeVault} from '../vault.js';
 import {noopLog} from '../deps/host.js';
 import {clip, errClass} from '../log.js';
-import {buildScope} from '../policy.js';
+import {buildScope, CHAT_TOOLS, CLI_AGENTS, scopedTools, type Given} from '../policy.js';
+import {createAgentGuard} from './agent-policy.js';
 import {type Expansion, INDEX_MAX_AGE_MS, rulesInstalled, rulesLists} from '../deps/rules.js';
 import {createOutputStore, sanitizeText} from '../deps/core.js';
 import {buildAutoMode} from './auto-mode.js';
@@ -36,7 +37,7 @@ import {buildSandbox, createSandboxSync, sandboxProblem} from './sandbox.js';
 import {createLeftoverSweeper} from './sandbox-leftovers.js';
 import {adoptTranscripts} from './adopt.js';
 import {projectSlug, readSessionTitle, titleFromPrompt, transcriptFile} from './title.js';
-import {buildAgentDefinitions} from './agent-defs.js';
+import {agentNames, buildAgentDefinitions} from './agent-defs.js';
 import {routeAgentInput} from './agent-route.js';
 import {createClassifier} from './classifier.js';
 import type {ChatMode, RouteInfo} from '../deps/chat.js';
@@ -62,6 +63,9 @@ export type EngineOpen = {
 	table?: readonly TableEntry[];
 	workspace?: Workspace;
 	tools?: ToolScope;
+	/** The only agents it may call; none given: all of them. */
+	agents?: readonly string[];
+	asksUp?: boolean;
 };
 
 export type EngineDeps = {
@@ -315,10 +319,15 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 	};
 	readFlags(state);
 	const agentDirs = [path.join(paths.projectDir, '.claude', 'agents'), path.join(paths.configDir, 'agents')];
+	const given: Given = {...(open.tools && {tools: open.tools}), ...(open.agents && {agents: open.agents}), ...(open.asksUp && {asksUp: true})};
+	const agentGuard = open.agents && createAgentGuard(open.agents, scopedTools(CHAT_TOOLS, given));
+	// Agents that are there and not for this chat: it does not see them.
+	const hiddenAgents = open.agents?.length ? (await agentNames(agentDirs)).concat(CLI_AGENTS).filter(a => !open.agents!.includes(a)) : [];
 	let agentDefs: Record<string, AgentDefinition> | undefined;
 	const refreshDefs = async (): Promise<void> => {
 		try {
-			agentDefs = await buildAgentDefinitions({dirs: agentDirs, map: flags.map, log});
+			const all = await buildAgentDefinitions({dirs: agentDirs, map: flags.map, log});
+			agentDefs = open.agents ? Object.fromEntries(Object.entries(all).filter(([name]) => open.agents!.includes(name))) : all;
 		} catch (err) {
 			log.warn('agent definitions failed', {errClass: errClass(err)});
 		}
@@ -477,7 +486,8 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 				...(routed.model !== undefined && {model: routed.model}),
 				tuning: routed.tuning,
 				...(profile && {profile}),
-				...(open.tools && {tools: open.tools}),
+				given,
+				hiddenAgents,
 				env: buildEnv(env, paths, cred, shellRoot, scratch?.dir),
 				...(scratch && {scratch: scratch.dir}),
 				...(phantom && {phantomHint: phantom.hint}),
@@ -526,6 +536,7 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 				bashTracker: leftovers,
 				...(box && {beforeBash: () => sandbox.refresh(), sandboxed: true}),
 				...(problem !== undefined && {noSandbox: problem}),
+				...(agentGuard && {agentGuard}),
 				...(guard
 					? {profile: guard}
 					: {
