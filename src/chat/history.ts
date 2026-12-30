@@ -5,6 +5,7 @@ import {isShellContext, isTimeContext} from '../deps/chat.js';
 import {toolPatch} from './normalize.js';
 import {adoptTranscripts} from './adopt.js';
 import {titleFromPrompt, transcriptFile} from './title.js';
+import {OLD_THINKING, ownParent, type Entry as ViewEntry} from './transcript-view.js';
 
 const MAX_BYTES = 8 * 1024 * 1024;
 const TITLE_MAX = 120;
@@ -67,7 +68,7 @@ const textBlocks = (content: unknown): string[] | undefined => {
 	return texts.length > 0 ? texts : undefined;
 };
 
-const promptOf = (e: Entry): string | undefined => {
+export const promptOf = (e: Entry): string | undefined => {
 	if (e.type !== 'user' || e.isMeta === true || e.isSidechain === true) return undefined;
 	const content = e.message?.content;
 	if (typeof content === 'string') return content;
@@ -127,7 +128,7 @@ export async function listPrompts(file: string): Promise<PromptEntry[]> {
 	for (const e of entries(text)) {
 		const prompt = promptOf(e);
 		if (prompt === undefined || prompt.trim() === '' || typeof e.uuid !== 'string') continue;
-		out.push({uuid: e.uuid, parentUuid: typeof e.parentUuid === 'string' ? e.parentUuid : null, text: prompt});
+		out.push({uuid: e.uuid, parentUuid: ownParent(e as ViewEntry), text: prompt});
 	}
 	return out;
 }
@@ -234,7 +235,7 @@ export async function readTranscriptDetail(file: string): Promise<DetailLine[]> 
 			}
 			continue;
 		}
-		if (e.type !== 'assistant' || !Array.isArray(content)) continue;
+		if ((e.type !== 'assistant' && e.type !== OLD_THINKING) || !Array.isArray(content)) continue;
 		for (const b of content as Array<Record<string, unknown>>) {
 			if (b?.['type'] === 'text' && typeof b['text'] === 'string') {
 				push('');

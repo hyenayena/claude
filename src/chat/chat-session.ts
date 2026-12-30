@@ -297,7 +297,7 @@ export class ChatSession implements ChatController, PermissionPrompter {
 			}
 		}
 		if (this.handle && !this.taskList.running && this.opts.respawn?.()) {
-			this.log.info('sandbox changing');
+			this.log.info('sandbox or history changing');
 			this.dropHandle();
 		}
 		const warm = this.handle !== undefined;
@@ -792,7 +792,13 @@ export class ChatSession implements ChatController, PermissionPrompter {
 	private runIdleCompact(): void {
 		this.idleCompactDone = true;
 		if (this._state !== 'idle' || this.taskList.running || !this.handle) return;
-		this.log.info('idle compact', {context: this.contextMeter.meter.lastMain?.context ?? 0});
+		const context = this.contextMeter.meter.lastMain?.context ?? 0;
+		const cfg = this.opts.idleCompact;
+		if (cfg?.leaving && context - cfg.leaving() < cfg.minTokens) {
+			this.log.info('idle compact not needed', {context});
+			return this.settleIdle();
+		}
+		this.log.info('idle compact', {context});
 		this.idleCompacting = true;
 		try {
 			this.send('/compact', {command: true});

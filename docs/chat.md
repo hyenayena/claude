@@ -61,12 +61,22 @@ All text shown (model output, tool arguments and results, errors, your own input
 
 - **One-hour prompt cache.** Claude Code caches a subscription chat for an hour but an API-key chat for 5 minutes. The main chat on an API key therefore sets `promptCacheTtl: "1h"` (`mainCacheTtl` in `src/config.ts`): cache writes cost 2x the input price instead of 1.25x, reads stay 0.1x. `CLAUDE_CODE_PROMPT_CACHE_TTL` still wins. Profile chats keep Claude Code's default.
 - **Idle compaction.** A chat whose last main call held 100k tokens or more stays up after a turn and sends `/compact` itself 50 minutes later, while the cache is warm, then closes. Not for profile chats, nor with `CLAUDE_CODE_PROMPT_CACHE_TTL` set to `5m`.
-- **Cold resume notice.** Resuming a chat that was last written more than an hour ago and held at least 100k tokens says that the next message rewrites the whole history to the cache, and that `chat new` is cheaper (`src/chat/cold-resume.ts`).
+- **Cold resume notice.** Resuming a chat that was last written more than an hour ago and held at least 100k tokens says that the next message rewrites the whole history to the cache, and that `chat new` is cheaper; `chat new --carry` takes a summary along (`src/chat/cold-resume.ts`).
 - **Compact at** (a setting) is the context size at which the chat and its agents compact their history.
 - **Tool search.** `ToolSearch` keeps the schemas of MCP tools and less used built-in tools out of every call and loads them on demand (tool schemas went from 3.2k tokens to about 1k, measured on CLI 2.1.310 without MCP). The `mcp__yena__*` tools are `alwaysLoad`, since the system prompt names them.
 - **Bash output** is capped by `bashOutputMaxChars`: 15000, or `BASH_MAX_OUTPUT_LENGTH` clamped to 4000–128000. The rest is saved to `config/projects/<project>/<session>/tool-results/`, which Read may open.
 - **Read** is capped by `CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS` (12000).
 - **Sandbox instructions** (about 1.3k tokens) are re-sent by Claude Code whenever the sandbox changes. The session's `prepare` step narrows it right after the spawn and holds the first messages until then: at most 3 s (`PREPARE_MS`); a failure only logs `session prepare skipped`.
+
+## Segments
+
+The model can divide a long chat by topic and fold or delete parts with the tool `segments`; what it does and when a change takes effect is in [connector's docs](../../connector/docs/segments.md). Here (`src/chat/segments.ts`, `src/chat/transcript-view.ts`) a change is written into the transcript between two Claude Code processes:
+
+- **A folded segment** stays in the file. The parent link of the message after it passes it, with one line in its place; the old link is kept as `yenaParent`.
+- **A deleted segment** is taken out of the file, with the chats of the subagents it started and Claude Code's notes on it. Nothing brings it back. Files saved by tools (`tool-results/`) and file checkpoints stay.
+- **Thinking after the changed place** gets the type `yena-thinking`, which Claude Code passes over: the API would refuse it there.
+- **After `/compact`** the division starts anew, and what was folded before cannot be unfolded.
+- **A transcript that cannot be read** is left as it is.
 
 ## Sessions and folders
 

@@ -14,7 +14,7 @@ import {
 	requireCredential,
 	resolveCredential,
 } from './credentials.js';
-import {buildEnv, buildOptions, ensureMdLinks, resolvePaths, restrictDataDirs, runtimeInfo, withProjects} from './config.js';
+import {buildEnv, buildOptions, buildRouterOptions, ensureMdLinks, resolvePaths, restrictDataDirs, runtimeInfo, withProjects} from './config.js';
 import {bindSession, sessionSubscription} from './session-accounts.js';
 import {runTurn, TurnFailure} from './session.js';
 import {clip, errClass} from './log.js';
@@ -26,14 +26,18 @@ import {queryStatus, type SessionState} from './sessions/control.js';
 import {readHolder} from './sessions/lock.js';
 import {stopHolder} from './sessions/stop.js';
 import {listPrompts, listSessions, readHistory, readTranscriptDetail} from './chat/history.js';
+import {askOnce} from './chat/one-shot.js';
+import {createChatSegments} from './chat/segments.js';
+import {tierMapFromState} from './chat/tiers.js';
 import {adoptTranscripts} from './chat/adopt.js';
 import {readSessionTitle, transcriptFile} from './chat/title.js';
 import {openSource, type ChatOpen, type ClaudeSource} from './chat/open.js';
 import {hostCall, hostedExtras, hostFeeds} from './chat/hosted.js';
 import type {ClaudeChatHandle} from './chat/handle.js';
-import {isFollowUp, isInteractive, makeScrub, type AskEnv, type ChatProvider, type ChatSession, type Origin, type OpenedChat, type OpenEnv, type OpenRequest, type RunningInfo} from './deps/chat.js';
+import {CARRY_MAX, carryRequest, isFollowUp, isInteractive, noteUsage, makeScrub, type AskEnv, type ChatProvider, type ChatSession, type Origin, type OpenedChat, type OpenEnv, type OpenRequest, type RunningInfo} from './deps/chat.js';
 import type {Credential, CredentialInfo, QueryFn} from './types.js';
 
+const SUMMARY_TIMEOUT_MS = 2 * 60 * 1000;
 const DEFAULT_TIMEOUT_MS = 5 * 60 * 1000;
 const STOP_USAGE = 'Usage: chat stop [session]';
 
@@ -172,6 +176,37 @@ export const createClaudeProvider = (hub: SessionHub, deps: ClaudeDeps): ChatPro
 		}
 	};
 
+	/** The chat in short, by the light model, without tools. */
+	const summarize: NonNullable<ChatProvider['summarize']> = async (id, {origin, signal}) => {
+		const p = paths();
+		transcriptOf(id);
+		const ask = carryRequest(createChatSegments({dataDir, configDir: p.configDir, projectDir: p.projectDir, log}).said(id));
+		if (!ask || !deps.loadChatQuery) return undefined;
+		await loadBundle(credOpts);
+		const cred = prepareCredential(credOpts, keyOnlyFor(origin) ? {apiKeyOnly: true} : {}, sessionSubscription(dataDir, id));
+		registerLogRedaction(log, cred);
+		const {model} = tierMapFromState(await store.read()).light;
+		const abortController = new AbortController();
+		const unregister = deps.registerAbort?.(abortController);
+		try {
+			const r = await askOnce({
+				query: await deps.loadChatQuery(),
+				options: () => buildRouterOptions({paths: p, cred, abortController, model, env, system: ask.system}),
+				prompt: ask.prompt,
+				timeoutMs: SUMMARY_TIMEOUT_MS,
+				maxChars: CARRY_MAX,
+				log,
+				signal: signal ? AbortSignal.any([signal, abortController.signal]) : abortController.signal,
+			});
+			log.info('chat summarized', {ok: r.ok, ms: r.ms, ...(!r.ok && {reason: r.reason})});
+			if (!r.ok) throw new Error(`The summary was not written (${r.reason})`);
+			noteUsage({provider: 'claude', purpose: 'carry', model, calls: 1, input: r.tokens.in, cacheRead: 0, cacheWrite: 0, output: r.tokens.out, session: id});
+			return makeScrub(redactor(cred))(r.text);
+		} finally {
+			unregister?.();
+		}
+	};
+
 	const provider: ChatProvider = {
 		id: 'claude',
 		label: 'Claude Code',
@@ -306,6 +341,8 @@ export const createClaudeProvider = (hub: SessionHub, deps: ClaudeDeps): ChatPro
 				release();
 			}
 		},
+
+		summarize,
 
 		validModel: isModelId,
 

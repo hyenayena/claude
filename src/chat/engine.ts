@@ -22,6 +22,7 @@ import {createChatCanUseTool} from './permission-bridge.js';
 import {createDeferred} from './deferred.js';
 import {sdkPermissionMode} from './permission.js';
 import {policyHooks} from './policy-hook.js';
+import {createChatSegments, createSegmentsServer, SEGMENTS_SERVER, type Load} from './segments.js';
 import {joinHooks, phantomHooks} from './phantom-hook.js';
 import {loadPhantom} from '../deps/phantom.js';
 import {buildPreview} from './preview.js';
@@ -289,6 +290,21 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 		if (Object.keys(rest).length > 0) session.applyLive(rest);
 	};
 
+	const segments = profile ? undefined : createChatSegments({dataDir, configDir: paths.configDir, projectDir: paths.projectDir, log});
+	const load = (): Load => {
+		const limit = created?.context?.limit;
+		return {cacheTtlMs: mainCacheTtl(env) === '1h' ? 60 * 60_000 : 5 * 60_000, ...(limit !== undefined && {limit})};
+	};
+	// The chat a process starts with: its segments are taken over while no process has it. A divided chat is copied here, for
+	// Claude Code copies only what the model sees.
+	const startsWith = (id: string | undefined): {resume: string | undefined; first: Options} => {
+		const first = firstSpawn();
+		const copy = first && fork && id !== undefined ? segments?.copy(id, resumeAt) : undefined;
+		const own = first && copy === undefined;
+		if (id !== undefined && !(own && (fork || resumeAt))) segments?.apply(copy ?? id, load());
+		return {resume: copy ?? id, first: own ? {...(fork && {forkSession: true}), ...(resumeAt && {resumeSessionAt: resumeAt})} : {}};
+	};
+
 	const router = new Router();
 	const flags: {routerOn: boolean; classifierOn: boolean; map: TierMap} = {routerOn: false, classifierOn: true, map: tierMapFromState(state)};
 	const readFlags = (s: ClaudeState): void => {
@@ -425,7 +441,9 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 			profile?.keepAliveMs !== undefined
 				? Math.max(1_000, Math.min(profile.keepAliveMs, PROFILE_LIMITS.keepAliveMs))
 				: (deps.idleCloseMs ?? IDLE_CLOSE_MS),
-		...(!profile && deps.idleCompact !== false && mainCacheTtl(env) === '1h' && {idleCompact: deps.idleCompact ?? IDLE_COMPACT}),
+		...(!profile && deps.idleCompact !== false && mainCacheTtl(env) === '1h' && {
+			idleCompact: {...(deps.idleCompact ?? IDLE_COMPACT), leaving: () => (created?.sessionId === undefined ? 0 : (segments?.leaves(created.sessionId) ?? 0))},
+		}),
 		initialResume: resume,
 		...(state.allowedCommands && {savedApprovals: state.allowedCommands}),
 		onRemember: key => {
@@ -441,6 +459,7 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 		buildOptions: (abortController, id, prompter) => {
 			noteKept(subOf(id));
 			if (id !== undefined) adoptTranscripts(paths.configDir, paths.projectDir);
+			const start = startsWith(id);
 			cred = prepareCredential(credOpts, sel, subOf(id));
 			registerLogRedaction(log, cred);
 			const consoleFlags = createConsoleFlags();
@@ -454,7 +473,7 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 				paths,
 				cred,
 				abortController,
-				resume: id,
+				resume: start.resume,
 				...(routed.model !== undefined && {model: routed.model}),
 				tuning: routed.tuning,
 				...(profile && {profile}),
@@ -500,7 +519,7 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 				}),
 			}),
 			includePartialMessages: true,
-			...(firstSpawn() && {...(fork && {forkSession: true}), ...(resumeAt && {resumeSessionAt: resumeAt})}),
+			...start.first,
 			permissionMode: sdkPermissionMode(prompter.mode),
 			hooks: joinHooks(policyHooks(scope, paths.configDir, {
 				...(profile?.loadInstructions !== false && {instructAgents: agentDirs}),
@@ -522,6 +541,7 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 			}), phantom ? phantomHooks(phantom, scope, log) : {}),
 			...(agentDefs && Object.keys(agentDefs).length > 0 && {agents: agentDefs}),
 			};
+			if (segments && consoleSdk && io.commandBridge) options.mcpServers = {...options.mcpServers, [SEGMENTS_SERVER]: createSegmentsServer({sdk: consoleSdk, segments, id: () => session.sessionId, log})};
 			return toolsOn ? options : withoutTools(options);
 		},
 		...(!profile && {route}),
@@ -531,7 +551,7 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 			prepare: async () => {
 				if (boxed) await sandbox.refresh();
 			},
-			respawn: () => boxed !== boxedIn(session.mode),
+			respawn: () => boxed !== boxedIn(session.mode) || (session.sessionId !== undefined && segments?.due(session.sessionId, load()) === true),
 			modeProblem: (mode: ChatMode) => (mode === 'sandbox' && problemNow() !== undefined ? `${NO_SANDBOX_MODE}: ${problemNow()}` : undefined),
 		}),
 		onReset: () => router.reset(),

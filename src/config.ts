@@ -460,6 +460,8 @@ export function buildRouterOptions(p: {
 	abortController: AbortController;
 	model: string;
 	env: NodeJS.ProcessEnv;
+	/** What it is told to do; without it, to rate a message for the router. */
+	system?: string;
 }): Options {
 	const base = buildOptions({
 		paths: p.paths,
@@ -470,7 +472,7 @@ export function buildRouterOptions(p: {
 	});
 	return {
 		...base,
-		systemPrompt: ROUTER_SYSTEM,
+		systemPrompt: p.system ?? ROUTER_SYSTEM,
 		additionalDirectories: [],
 		tools: [],
 		disallowedTools: [],
@@ -482,7 +484,7 @@ export function buildRouterOptions(p: {
 		maxTurns: 1,
 		effort: 'low',
 		thinking: {type: 'disabled'},
-		canUseTool: async () => ({behavior: 'deny', message: 'No tools are available to the router'}),
+		canUseTool: async () => ({behavior: 'deny', message: 'No tools are available here'}),
 	};
 }
 

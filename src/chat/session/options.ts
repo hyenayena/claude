@@ -20,9 +20,10 @@ export type ChatSessionOptions = {
 	clock?: Clock;
 	turnLock?: {acquire(): void; release(): void};
 	idleCloseMs?: number;
-	idleCompact?: {minTokens: number; afterMs: number};
+	// `leaving`: tokens that leave the context anyway once the cache is cold; a chat small enough without them is not compacted.
+	idleCompact?: {minTokens: number; afterMs: number; leaving?: () => number};
 	preferAccount?: () => boolean;
-	// The next message needs a new Claude Code process: what the mode asks for is fixed when a process starts.
+	// The next message needs a new Claude Code process: what the mode asks for and the history it has are fixed when a process starts.
 	respawn?: () => boolean;
 	modeProblem?: (mode: ChatMode) => string | undefined;
 	spawnedAccount?: () => {account: string; previous: string; reason: 'changed' | 'pinned'} | undefined;
