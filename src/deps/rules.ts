@@ -1,5 +1,3 @@
-import {existsSync} from 'node:fs';
-import {fileURLToPath} from 'node:url';
 import type * as Public from '../../../rules/src/public.js';
 
 export type {Expansion, PathPolicy, PolicyRequest, RulesIndexReader, RulesScope, RulesVerdict, Verdict} from '../../../rules/src/public.js';
@@ -7,12 +5,21 @@ export type {Expansion, PathPolicy, PolicyRequest, RulesIndexReader, RulesScope,
 type Api = typeof Public;
 
 const ENTRY = new URL('../../../rules/src/public.ts', import.meta.url);
-const MANIFEST = new URL('../../../rules/yena.json', import.meta.url);
+
+// By the failed import and not by a look at the disk: rules is in the image and this module beside the data, where only
+// the host's resolver finds it.
+const notInstalled = (err: unknown): boolean => {
+	const {code, url} = err as {code?: unknown; url?: unknown};
+	return code === 'ERR_MODULE_NOT_FOUND' && typeof url === 'string' && url.split('?')[0] === ENTRY.href;
+};
 
 // The rules module decides what a chat may touch; it is optional. Not installed: undefined, and every chat and ask
 // runs with no tools at all. Installed but unable to say (too old, broken): claude does not load, so nothing runs on
 // a guess.
-const loaded: Api | undefined = existsSync(fileURLToPath(MANIFEST)) ? ((await import(ENTRY.href)) as Api) : undefined;
+const loaded: Api | undefined = await (import(ENTRY.href) as Promise<Api>).catch((err: unknown) => {
+	if (notInstalled(err)) return undefined;
+	throw err;
+});
 if (loaded && (typeof loaded.sharedDenied !== 'function' || typeof loaded.rulesVerdict !== 'function')) {
 	throw new Error('The rules module cannot say what the chat may touch (update it: mod install rules)');
 }
