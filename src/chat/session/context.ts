@@ -1,5 +1,5 @@
 import type {Logger} from '../../../../../src/api.js';
-import {subtract, UsageMeter, type ChatUsage, type ContextInfo, type TurnUsage} from '../../deps/chat.js';
+import {subtract, UsageMeter, type AgentUsage, type ChatUsage, type ContextInfo, type TurnUsage} from '../../deps/chat.js';
 import {errClass} from '../../log.js';
 
 const MAX_CONTEXT = 100_000_000;
@@ -30,7 +30,7 @@ export function parseContextUsage(raw: unknown): {used: number; limit?: number} 
 type Ask = (opts: {detail: 'summary'}) => Promise<unknown>;
 
 /** What a turn took: of the main agent, of the other agents, and how large its context grew. */
-export type TurnTook = {main: ChatUsage['main']; agents: ChatUsage['agents']; peak: number; cold: boolean};
+export type TurnTook = {main: ChatUsage['main']; agents: ChatUsage['agents']; /** The same by type and model, with what ran in the background since the last turn. */ byAgent: readonly AgentUsage[]; peak: number; cold: boolean};
 
 /** The tokens a chat uses: all of it, the turn that runs, and how full its context is. */
 export class ContextMeter {
@@ -68,7 +68,7 @@ export class ContextMeter {
 	endTurn(): TurnTook | undefined {
 		const from = this.#from;
 		this.#from = undefined;
-		return from && {main: subtract(this.meter.total.main, from.main), agents: subtract(this.meter.total.agents, from.agents), peak: this.#peak, cold: this.#cold === true};
+		return from && {main: subtract(this.meter.total.main, from.main), agents: subtract(this.meter.total.agents, from.agents), byAgent: this.meter.takeAgents(), peak: this.#peak, cold: this.#cold === true};
 	}
 
 	/** Reads the meter after a message. */
@@ -138,7 +138,4 @@ export const tookFields = ({main, agents, peak, cold}: TurnTook): Record<string,
 });
 
 /** A turn's tokens for its report; undefined when no model was called. */
-export const tookUsage = ({main, agents}: TurnTook): TurnUsage | undefined =>
-	main.calls + agents.calls > 0
-		? {calls: main.calls + agents.calls, input: main.input + agents.input, cacheWrite: main.cacheWrite + agents.cacheWrite, cacheRead: main.cacheRead + agents.cacheRead, output: main.output + agents.output}
-		: undefined;
+export const tookUsage = ({main, byAgent}: TurnTook): TurnUsage | undefined => (main.calls > 0 || byAgent.length > 0 ? {...main, ...(byAgent.length > 0 && {agents: byAgent})} : undefined);
