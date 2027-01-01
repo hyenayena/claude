@@ -5,7 +5,7 @@ import path from 'node:path';
 import {after, test} from 'node:test';
 import {z} from 'zod';
 import type {CommandBridge, CommandRunRequest, CommandRunResult} from '../../../../src/api.js';
-import {createConsoleFlags, createConsoleServer, RESOLVE_MCP_TIMEOUT_MS, CONSOLE_MCP_TIMEOUT_MS, type ConsoleSdk} from '../../src/chat/console-tools.js';
+import {createConsoleFlags, createConsoleServer, CONSOLE_MCP_TIMEOUT_MS, type ConsoleSdk} from '../../src/chat/console-tools.js';
 import {createDeferred, DEFERRED_FULL_MESSAGE, DEFERRED_MAX, deferKey, RESOLVE_DEFERRED_TOOL} from '../../src/chat/deferred.js';
 import {createChatCanUseTool} from '../../src/chat/permission-bridge.js';
 import type {PermissionPrompter} from '../../src/chat/permission.js';
@@ -181,7 +181,7 @@ const consoleSetup = (withDeferred = true) => {
 test('a console confirmation is deferred in auto mode, then the approved line runs without a prompt', async () => {
 	const {prompter, run, resolveTool, server} = consoleSetup();
 	assert.ok(resolveTool);
-	assert.equal(server.timeout, RESOLVE_MCP_TIMEOUT_MS);
+	assert.equal(server.timeout, CONSOLE_MCP_TIMEOUT_MS);
 	const first = await run.handler({command: 'chat send hi'}, {});
 	assert.match(first.content[0]!.text, /Declined\.[\s\S]*Deferred as #1:.*run the same console line again/);
 	assert.equal(prompter.requests.length, 0);

@@ -58,10 +58,9 @@ export type ConsoleServerDeps = {
 };
 
 export const CONSOLE_TIMEOUT_MS = 600_000;
-export const CONSOLE_MCP_TIMEOUT_MS = 610_000;
-// A batch of deferred requests waits for the user; what is not answered by then stays deferred.
-export const RESOLVE_BATCH_MS = 55 * 60_000;
-export const RESOLVE_MCP_TIMEOUT_MS = RESOLVE_BATCH_MS + 60_000;
+// The CLI's limit for a whole call, the user's thinking included: they are waited for without end, so it is the longest
+// a timer can take (24 days). The commands themselves keep to CONSOLE_TIMEOUT_MS.
+export const CONSOLE_MCP_TIMEOUT_MS = 2 ** 31 - 1;
 
 let seq = 0;
 
@@ -189,7 +188,7 @@ export function createConsoleServer(deps: ConsoleServerDeps): ReturnType<typeof 
 			async (_args, extra): Promise<ToolResult> => {
 				const started = now();
 				const outer = signalOf(extra);
-				const signal = outer ? AbortSignal.any([outer, AbortSignal.timeout(RESOLVE_BATCH_MS)]) : AbortSignal.timeout(RESOLVE_BATCH_MS);
+				const signal = outer ?? new AbortController().signal;
 				const release = deps.holdTurn?.();
 				try {
 					const count = deferred.pending();
@@ -205,6 +204,5 @@ export function createConsoleServer(deps: ConsoleServerDeps): ReturnType<typeof 
 			},
 		);
 	const all = resolveTool ? [listTool, runTool, readTool, resolveTool] : [listTool, runTool, readTool];
-	// run_command keeps its own budget under CONSOLE_TIMEOUT_MS; the longer limit is for a batch waiting on the user.
-	return sdk.createSdkMcpServer({name: CONSOLE_SERVER_NAME, version: '1.0.0', tools: all, alwaysLoad: true, timeout: resolveTool ? RESOLVE_MCP_TIMEOUT_MS : CONSOLE_MCP_TIMEOUT_MS});
+	return sdk.createSdkMcpServer({name: CONSOLE_SERVER_NAME, version: '1.0.0', tools: all, alwaysLoad: true, timeout: CONSOLE_MCP_TIMEOUT_MS});
 }

@@ -69,12 +69,27 @@ const KINDS: Record<ModelTool, readonly string[]> = {
 // counted and shown like the rest.
 const AGENTS: readonly string[] = ['Agent', 'SendMessage', 'TaskStop', 'TaskOutput'];
 
-/** The tools of a chat that was given only some kinds of them; no scope leaves them all. */
-export function scopedTools(tools: readonly string[], scope: ToolScope | undefined): string[] {
-	if (scope === undefined) return [...tools];
-	const closed = new Set([...AGENTS, ...withoutTools(scope).flatMap(k => KINDS[k])]);
+/** What a chat that works for another was given; nothing: a chat of the user, with everything. */
+export type Given = {
+	tools?: ToolScope;
+	/** The only agents of the CLI it may call; an empty list: none. */
+	agents?: readonly string[];
+	/** Its questions go to who gave it the work, so it has no tool that asks the user. */
+	asksUp?: boolean;
+};
+
+/** The built-in tools of a chat that was given only some kinds of them; no scope leaves them all. */
+export function scopedTools(tools: readonly string[], {tools: scope, agents, asksUp}: Given): string[] {
+	const closed = new Set([
+		...(scope === undefined && agents === undefined ? [] : AGENTS.filter(t => !agents?.length || (t !== 'Agent' && t !== 'TaskOutput'))),
+		...withoutTools(scope).flatMap(k => KINDS[k]),
+		...(asksUp ? ['AskUserQuestion'] : []),
+	]);
 	return tools.filter(t => !closed.has(t));
 }
+
+/** Agents the CLI has by itself. */
+export const CLI_AGENTS = ['general-purpose', 'Explore', 'Plan', 'statusline-setup', 'claude-code-guide'];
 
 export const CHAT_DISALLOWED_TOOLS = [
 	'NotebookEdit',

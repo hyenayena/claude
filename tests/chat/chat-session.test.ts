@@ -1418,7 +1418,9 @@ test('a turn logs its token counts, subagents apart, and tells the whole of them
 	assert.equal(ended.fields.agentCalls, 2);
 	assert.equal(ended.fields.agentCacheRead, 200);
 	assert.equal(session.usage.agents.output, 10);
-	assert.deepEqual(events.flatMap(e => (e.type === 'turn-end' ? [e.usage] : [])), [{calls: 3, input: 3, cacheWrite: 30, cacheRead: 300, output: 15}]);
+	assert.deepEqual(events.flatMap(e => (e.type === 'turn-end' ? [e.usage] : [])), [
+		{calls: 1, input: 1, cacheWrite: 10, cacheRead: 100, output: 5, agents: [{type: 'agent', calls: 2, input: 2, cacheWrite: 20, cacheRead: 200, output: 10, runs: 0, failed: 0, stopped: 0, tools: 0, ms: 0}]},
+	]);
 });
 
 test('a turn logs its output tokens, context peak and a cold cache', async () => {

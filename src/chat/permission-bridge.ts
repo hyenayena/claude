@@ -14,6 +14,7 @@ import {BATCH_MAX_LINES, sanitizeBlock, sanitizeText} from '../deps/core.js';
 import {asksInSandbox} from './outward.js';
 import type {ProfileGuard} from './profile-guard.js';
 import {DEFERRED_FULL_MESSAGE, deferKey, type Deferred, deferredMessage, RESOLVE_DEFERRED_TOOL, summarize} from './deferred.js';
+import {SEGMENTS_TOOL_NAME} from './segments.js';
 import {outsideReason, readRules, WEB_KEY_PREFIX, webKey} from './policy-hook.js';
 
 export type PermissionBridgeDeps = {
@@ -556,6 +557,10 @@ export function createChatCanUseTool(deps: PermissionBridgeDeps): CanUseTool {
 			case LIST_COMMANDS_TOOL:
 			case READ_OUTPUT_TOOL:
 			case RESOLVE_DEFERRED_TOOL:
+				return {behavior: 'allow', updatedInput: input, toolUseID: opts.toolUseID};
+			case SEGMENTS_TOOL_NAME:
+				// It changes the context of the chat it is called in, which a subagent does not have as its own.
+				if (opts.agentID !== undefined) return policyDeny(toolName, 'Only the chat itself can change its segments, not a subagent.', 'subagent', opts.toolUseID);
 				return {behavior: 'allow', updatedInput: input, toolUseID: opts.toolUseID};
 			default:
 				if (toolName.startsWith('mcp__')) return handleMcp(toolName, input, opts);

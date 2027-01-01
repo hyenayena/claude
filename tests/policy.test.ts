@@ -20,6 +20,8 @@ import {
 	isPathAllowed,
 } from '../src/policy.js';
 import {projectSlug} from '../src/chat/title.js';
+import {createAgentGuard} from '../src/chat/agent-policy.js';
+import {createPolicyHook} from '../src/chat/policy-hook.js';
 
 const tmp = realpathSync(mkdtempSync(path.join(tmpdir(), 'claude-policy-')));
 after(() => rmSync(tmp, {recursive: true, force: true}));
@@ -509,10 +511,27 @@ describe('classifyEditTarget', () => {
 });
 
 it('a chat given some kinds of tools sees only those, and no agents of the CLI', () => {
-	assert.deepEqual(scopedTools(CHAT_TOOLS, undefined), [...CHAT_TOOLS]);
-	const some = scopedTools(CHAT_TOOLS, ['read', 'web', 'yena:team']);
+	assert.deepEqual(scopedTools(CHAT_TOOLS, {}), [...CHAT_TOOLS]);
+	const some = scopedTools(CHAT_TOOLS, {tools: ['read', 'web', 'yena:team']});
 	for (const t of ['Read', 'Glob', 'Grep', 'WebFetch', 'WebSearch']) assert.ok(some.includes(t), t);
 	for (const t of ['Edit', 'Write', 'Bash', 'BashOutput', 'KillShell', 'Agent', 'SendMessage']) assert.ok(!some.includes(t), t);
-	const none = scopedTools(CHAT_TOOLS, []);
+	const none = scopedTools(CHAT_TOOLS, {tools: []});
 	assert.ok(!none.some(t => /^(Read|Edit|Write|Bash|Web|Agent)/.test(t)));
+});
+
+it('a chat with a list of agents calls only those, with no more tools than it has; one whose questions go up cannot ask the user', async () => {
+	const given = {tools: ['read'], agents: ['Explore'], asksUp: true};
+	const tools = scopedTools(CHAT_TOOLS, given);
+	assert.ok(tools.includes('Agent') && tools.includes('Read'));
+	for (const t of ['AskUserQuestion', 'SendMessage', 'Bash', 'Write']) assert.ok(!tools.includes(t), t);
+	assert.ok(!scopedTools(CHAT_TOOLS, {agents: []}).includes('Agent'), 'an empty list: none');
+	const guard = createAgentGuard(given.agents, tools);
+	assert.equal(guard('Agent', {subagent_type: 'Explore'}), undefined);
+	assert.match(guard('Agent', {subagent_type: 'Plan'}) ?? '', /only these agents: Explore/);
+	assert.match(guard('Agent', {}) ?? '', /only these agents/);
+	assert.equal(guard('Read', {}, 'a1'), undefined);
+	assert.match(guard('Bash', {}, 'a1') ?? '', /not among the tools/);
+	const hook = createPolicyHook({roots: ['/nowhere'], denied: []}, undefined, {agentGuard: guard});
+	const out = await hook({hook_event_name: 'PreToolUse', tool_name: 'Agent', tool_input: {subagent_type: 'Plan'}} as never, undefined, {signal: new AbortController().signal});
+	assert.match(JSON.stringify(out), /"deny"/);
 });

@@ -83,6 +83,7 @@ Every record of this module. Back to the [README](../README.md).
 **`turn ended`** has outcome, ms, and optionally reason, calls, inputTokens, cacheWrite, cacheRead, outputTokens, contextPeak, coldCache, agentCalls, agentCacheWrite, agentCacheRead, agentOutputTokens.
 
 - `contextPeak` is the largest main call of the turn.
+- The agents' numbers go to the `usage` module by type and model (`UsageMeter.takeAgents`). The last call of an agent in the background, which only writes its answer, is told by nobody and is missing there.
 - `coldCache` means its first main call read nothing from the cache and had at least 20k tokens.
 - The counts end in `Tokens` because the log omits keys named `input` and `output`.
 

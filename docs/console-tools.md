@@ -42,7 +42,7 @@ Each command's `agent` policy decides.
 
 | Limit | Value |
 |---|---|
-| A whole `run_command` call | 10 minutes; each line gets the time left (`timeoutMs`, at most 600000) |
+| A whole `run_command` call | 10 minutes, without the time the user takes to answer; each line gets the time left (`timeoutMs`, at most 600000) |
 | The MCP server's own tool timeout | 610000 ms, so the bridge times out first |
 
 - While a command runs the chat's 5-minute silence timer is paused (it shares a hold counter with permission prompts). Esc interrupts.
