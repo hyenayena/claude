@@ -1,6 +1,6 @@
 {
 	"name": "claude",
-	"version": "0.48.10",
+	"version": "0.48.11",
 	"category": "integration",
 	"description": "Claude Code integration",
 	"deviations": {
@@ -17,7 +17,7 @@
 	"dependencies": {
 		"connector": {
 			"source": "connector",
-			"version": "^0.1.7"
+			"version": "^0.1.8"
 		},
 		"core": {
 			"source": "core",
