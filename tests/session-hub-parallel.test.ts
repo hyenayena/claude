@@ -5,8 +5,7 @@ import {join} from 'node:path';
 import {after, test} from 'node:test';
 import type {ClaudeDeps} from '../src/commands.js';
 import type {CredentialOpts} from '../src/credentials.js';
-import type {ChatSession} from '../src/deps/chat.js';
-import {setChatLimit} from '../../chat/src/public.js';
+import {type ChatSession, setChatLimit} from '../src/deps/chat.js';
 
 const MOST = 4;
 import {createSessionHub} from '../src/session-hub.js';
