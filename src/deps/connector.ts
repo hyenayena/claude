@@ -1,4 +1,5 @@
 export {
+	PLAN_RULE,
 	alwaysAsk,
 	attachProvider,
 	callSegments,

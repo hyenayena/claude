@@ -52,6 +52,12 @@ export const rulesIndex: Api['rulesIndex'] = (...a) => need().rulesIndex(...a);
 export const rulesLists: Api['rulesLists'] = (...a) => need().rulesLists(...a);
 export const rulesVerdict: Api['rulesVerdict'] = (...a) => need().rulesVerdict(...a);
 export const sharedDenied: Api['sharedDenied'] = (...a) => need().sharedDenied(...a);
+/** With a rules module older than 0.2.7 a chat that was given only a part does not open, for nothing would close the rest. */
+export const reachOf: Api['reachOf'] = (...a) => {
+	const m = need() as Partial<Api>;
+	if (typeof m.reachOf !== 'function') throw new Error('The rules module cannot keep a chat to the folders it was given (update it: mod install rules)');
+	return m.reachOf(...a);
+};
 export const resetRulesCaches = (): void => api?.resetRulesCaches();
 
 /** False with a rules module older than 0.2.3: the usual check decides. */

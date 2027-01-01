@@ -275,6 +275,12 @@ describe('buildChatHint', () => {
 		assert.match(hint, /\.yenarules and project rules files are only changed by the user/);
 	});
 
+	it('asks for a plan that the user can follow', () => {
+		const hint = buildChatHint(resolvePaths('/data/claude', fakeModule(false)));
+		assert.match(hint, /Keep a plan for work of 3 steps or more/);
+		assert.match(hint, /TaskCreate and TaskUpdate/);
+	});
+
 	it('mentions the scratch folder only when given', () => {
 		const paths = resolvePaths('/data/claude', fakeModule(false));
 		assert.ok(!buildChatHint(paths).includes('scratch'));

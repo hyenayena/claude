@@ -72,7 +72,7 @@ A `PreToolUse` hook (`src/chat/policy-hook.ts`, passed as the SDK `hooks` option
 | Place | Read | Edit and Write |
 |---|---|---|
 | The project (the yena root) | yes | By mode |
-| On a read-only image | yes | No (`deny-image`); use `/workplace/yena` and `project isolate yena` |
+| On a read-only image | yes | No (`deny-image`); use `/workplace/yenapi` and `project isolate yenapi` |
 | The md hub, `YENA.md` and `SOUL.md` included | yes | Yes, never asks, in any mode |
 | `CLAUDE.md` in the hub, an alias of `YENA.md` | Opens `YENA.md` | Refused, names `YENA.md` ([Instructions](../README.md#instructions)) |
 | The chat's own scratch folder | yes | Yes, never asks |

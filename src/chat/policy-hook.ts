@@ -199,7 +199,7 @@ function createCheck(scope: Scope, configDir?: string, hookOpts: PolicyHookOptio
 					if (projectData && command.includes(projectData)) return denyWith(POLICY_DENY.projectState);
 				}
 				const rules = await bashRulesVerdict(analysis, scope, {sandboxed: hookOpts.sandboxed === true});
-				if (rules.decision === 'deny') return denyWith(rules.askWrite ? POLICY_DENY.rulesBashAsk : POLICY_DENY.rulesBash);
+				if (rules.decision === 'deny') return denyWith(rules.askWrite ? POLICY_DENY.rulesBashAsk : rules.notGiven ? POLICY_DENY.notGiven : POLICY_DENY.rulesBash);
 				if (hookOpts.beforeBash) {
 					try {
 						await hookOpts.beforeBash();

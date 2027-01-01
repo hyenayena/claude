@@ -28,7 +28,7 @@ import {moduleSkillNames, moduleSkillsDir} from './module-skills.js';
 import {ensureHub, HUB_DIRS, hubDirFor} from './deps/md.js';
 import {adoptHubInstructions, instructionsSection} from './instructions.js';
 import {loadAccountSecretPaths, type AccountSecretPaths} from './deps/account.js';
-import {loadProjectAccess, type ProjectAccessReader} from './deps/connector.js';
+import {loadProjectAccess, PLAN_RULE, type ProjectAccessReader} from './deps/connector.js';
 import {rulesInstalled, sharedDenied} from './deps/rules.js';
 import {applyTuning, type ChatTuning} from './chat-prefs.js';
 import type {Credential} from './types.js';
@@ -451,6 +451,7 @@ export function buildChatHint(paths: ClaudePaths, scratch?: string): string {
 		" When a check of yena's (not the user) refuses a call, finish the task yourself another way: another form of the command, a yena console command, another tool; never reach a closed path itself. Do not ask the user to run something you can run; hand over only what needs them (a rules change, a restart, a login)." +
 		' In auto mode what would ask the user (a call that needs approval, AskUserQuestion, a console command\'s confirmation) is deferred instead: go on with the work that does not depend on it, and when you cannot go on without the user, or before ending your turn while anything is deferred, call mcp__yena__resolve_deferred once to put the whole batch to them.' +
 		' The tools mcp__yena__list_commands, mcp__yena__run_command and mcp__yena__read_output list, run (one line or a batch) and page through yena console commands and their long outputs; commands that change state ask the user first.' +
+		` ${PLAN_RULE} TaskCreate and TaskUpdate (or TodoWrite) keep it, and the user sees its steps.` +
 		' If a task is stuck or keeps failing on the current model tier, you may ask for a stronger model with the console line "claude tier max"; the user confirms it.'
 	);
 }

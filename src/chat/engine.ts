@@ -161,7 +161,7 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 		if (missingModule) {
 			const raw = err instanceof Error ? err.message : '';
 			if (/ink|react/i.test(raw) && !/claude-agent-sdk/i.test(raw)) {
-				throw new Error('The chat interface dependencies (ink, react) are not installed in the yena host. Run "./yena install".');
+				throw new Error('The chat interface dependencies (ink, react) are not installed in yenapi. Run ./yenapi build and ./yenapi rebuild on the server.');
 			}
 			throw new Error('The Claude Agent SDK is not installed. Run modules/claude/bin/install.');
 		}
@@ -170,7 +170,8 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 
 	const wide = await withProjects(resolvePaths(dataDir, deps.moduleDir));
 	// A subchat writes only in its workspace: every reader of the projects below sees no more.
-	const paths = wide.projects ? {...wide, projects: narrowReader(wide.projects, open.workspace)} : wide;
+	const sees = open.workspace?.read;
+	const paths = {...wide, ...(wide.projects && {projects: narrowReader(wide.projects, open.workspace)}), ...(sees && {given: sees})};
 	ensureMdLinks(paths, log);
 	restrictDataDirs(paths, log);
 	const leftovers = createLeftoverSweeper({dirs: () => [paths.projectDir, ...additionalDirsOf(paths)], log});

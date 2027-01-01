@@ -525,7 +525,7 @@ export function analyzeBash(command: string, cwd: string): BashAnalysis {
 	return {uses: ctx.uses, unparsed: ctx.capped};
 }
 
-export type BashRulesVerdict = {decision: 'allow' | 'ask' | 'deny'; path?: string; askWrite?: true};
+export type BashRulesVerdict = {decision: 'allow' | 'ask' | 'deny'; path?: string; askWrite?: true; notGiven?: true};
 
 // Like Claude Code's own deny rules, the .yenarules close the paths a command names: a command that only works in a folder
 // holding closed files (npm ci, a build, cp -r, tar, grep -r over the repository root) is not refused for them. With the OS
@@ -543,7 +543,7 @@ export async function bashRulesVerdict(analysis: BashAnalysis, scope: RulesScope
 		const real = await resolveReal(use.path).catch(() => path.resolve(use.path));
 		const isDir = await stat(real).then(s => s.isDirectory(), () => false);
 		const v = await rulesVerdict(real, scope, isDir);
-		if ((reads && v.read === 'deny') || (writes && v.write === 'deny')) return {decision: 'deny', path: use.path};
+		if ((reads && v.read === 'deny') || (writes && v.write === 'deny')) return {decision: 'deny', path: use.path, ...(v.kind === 'not-given' && {notGiven: true as const})};
 		if (writes && v.write === 'ask') return {decision: 'deny', path: use.path, askWrite: true};
 		if (reads && v.read === 'ask') ask ??= use.path;
 	}
