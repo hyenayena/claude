@@ -161,7 +161,7 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 		if (missingModule) {
 			const raw = err instanceof Error ? err.message : '';
 			if (/ink|react/i.test(raw) && !/claude-agent-sdk/i.test(raw)) {
-				throw new Error('The chat interface dependencies (ink, react) are not installed in the yena host. Run "./yena install".');
+				throw new Error('The chat interface dependencies (ink, react) are not installed in yenapi. Run ./yenapi build and ./yenapi rebuild on the server.');
 			}
 			throw new Error('The Claude Agent SDK is not installed. Run modules/claude/bin/install.');
 		}

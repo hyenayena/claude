@@ -105,8 +105,8 @@ export function missingSandboxTools(pathVar: string | undefined, exists: (file: 
 
 export function sandboxProblem(pathVar: string | undefined, starts: () => boolean = sandboxStarts, exists?: (file: string) => boolean): string | undefined {
 	const missing = missingSandboxTools(pathVar, exists);
-	if (missing.length > 0) return `${missing.join(', ')} not installed (rebuild the image: ./yena build, then ./yena rebuild)`;
-	if (!starts()) return 'bubblewrap cannot create its namespaces in this container (recreate it with the seccomp profile from compose.yaml: ./yena rebuild)';
+	if (missing.length > 0) return `${missing.join(', ')} not installed (rebuild the image: ./yenapi build, then ./yenapi rebuild)`;
+	if (!starts()) return 'bubblewrap cannot create its namespaces in this container (recreate it with the seccomp profile from compose.yaml: ./yenapi rebuild)';
 	return undefined;
 }
 
