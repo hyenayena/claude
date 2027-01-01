@@ -3,11 +3,12 @@ import {homedir} from 'node:os';
 import path from 'node:path';
 import type {CanUseTool} from '@anthropic-ai/claude-agent-sdk';
 import type {ModuleDirs} from '../../../src/api.js';
+import {HUB_SHARED} from './deps/md.js';
 import type {AccountSecretPaths} from './deps/account.js';
 import type {ProjectAccess, ProjectAccessReader} from './deps/connector.js';
 import {withoutTools, type ModelTool, type ToolScope} from './deps/chat.js';
 import {ALIAS, type Alias} from './instructions.js';
-import {rulesIndex, rulesInstalled, rulesVerdict, type RulesIndexReader, type RulesVerdict} from './deps/rules.js';
+import {rulesIndex, rulesInstalled, reachOf, rulesVerdict, type RulesIndexReader, type RulesScope, type RulesVerdict} from './deps/rules.js';
 
 export const ALLOWED_TOOLS = ['Read', 'Glob', 'Grep'];
 
@@ -126,6 +127,8 @@ export type Scope = {
 	rulesFile?: (name: string) => string | undefined;
 	modules?: () => Promise<ModuleDirs[]>;
 	index?: RulesIndexReader;
+	// What was given to this chat of the projects and the knowledge (rules module).
+	reach?: RulesScope['reach'];
 	shellDenied?: string[];
 	agentSocket?: string;
 	sessionTmp?: string;
@@ -142,6 +145,8 @@ export type PolicyPaths = {
 	stateFile: string;
 	credentialsFile: string;
 	projects?: ProjectAccessReader;
+	// The only projects and knowledge a chat that works for another sees; undefined: all.
+	given?: readonly string[];
 	accountSecrets?: AccountSecretPaths;
 	sharedDenied?: string[];
 	agentSocket?: string;
@@ -232,6 +237,7 @@ export function buildScope(paths: PolicyPaths, home = homedir()): Scope {
 		...(paths.imageReadOnly && {image: paths.projectDir}),
 		...(paths.hostState && {hostStateDenied: [path.resolve(paths.hostState)], hostStateReadable: [hostLogsDir(paths.hostState)]}),
 		...(paths.projects && {projects: () => paths.projects!.read()}),
+		...(paths.given && {reach: async () => reachOf([...paths.given!, paths.projectDir, ...HUB_SHARED.map(n => path.join(hub, n))], [...((await paths.projects?.read())?.roots ?? []), hub])}),
 		...(paths.projects?.dataDir && {projectDataDir: paths.projects.dataDir}),
 		...(paths.projects?.rulesFile && {rulesFile: (name: string) => paths.projects?.rulesFile?.(name)}),
 		...(index && {index, modules: async () => (await index.layout())?.modules ?? []}),
@@ -581,6 +587,8 @@ export async function classifyEditTarget(filePath: string, scope: Scope): Promis
 			return verdict.docs ? 'free' : 'auto-eligible';
 		}
 	}
+	// Who was given knowledge reads it; the hub is changed from the user's own chat.
+	if (scope.reach && (await realList(scope.free ?? [])).some(r => within(real, r))) return 'deny-outside';
 	const scratch = await ownScratch(scope);
 	if (scratch !== undefined && within(real, scratch) && real !== scratch) {
 		return (await isPathAllowed(real, scope)) ? 'free' : 'deny-secret';

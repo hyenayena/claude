@@ -170,7 +170,8 @@ export const createChatEngine = async (open: EngineOpen, deps: EngineDeps, io: E
 
 	const wide = await withProjects(resolvePaths(dataDir, deps.moduleDir));
 	// A subchat writes only in its workspace: every reader of the projects below sees no more.
-	const paths = wide.projects ? {...wide, projects: narrowReader(wide.projects, open.workspace)} : wide;
+	const sees = open.workspace?.read;
+	const paths = {...wide, ...(wide.projects && {projects: narrowReader(wide.projects, open.workspace)}), ...(sees && {given: sees})};
 	ensureMdLinks(paths, log);
 	restrictDataDirs(paths, log);
 	const leftovers = createLeftoverSweeper({dirs: () => [paths.projectDir, ...additionalDirsOf(paths)], log});

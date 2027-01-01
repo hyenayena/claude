@@ -45,6 +45,7 @@ export const POLICY_DENY = {
 	unknownTool: 'That tool is not available in the chat.',
 	rulesBash: `That command names a path the rules close. Only the paths listed are closed, not the folders around them: leave that path out and go on (a command that works in its folder runs). ${BASH_TEXT_NOTE}`,
 	rulesBashAsk: 'That file is changed only through Edit/Write, which ask the user; Bash cannot write it.',
+	notGiven: 'That project or knowledge folder was not given to you with the work. Do not look for a way around: if the work needs it, name the folder in your report and say why.',
 	rulesFile: '.yenarules and project rules files are changed only by the user, by hand; tell the user the exact change.',
 } as const;
 
@@ -57,6 +58,7 @@ export function rulesDenied(v: RulesVerdict | undefined, op: 'read' | 'write'): 
 		return `Access to that path is not allowed: ${sanitizeText(m.file, SHOWN_MAX)}${at}: ${sanitizeText(m.problem, SHOWN_MAX)}; everything in its folder is closed until the user fixes it.`;
 	}
 	if (v?.kind === 'rules-file') return POLICY_DENY.rulesFile;
+	if (v?.kind === 'not-given') return POLICY_DENY.notGiven;
 	const label = sanitizeText(v?.label ?? 'A rules file', SHOWN_MAX);
 	const section = v?.section ?? (op === 'read' ? 'deny read' : 'deny write');
 	return `Access to that path is not allowed: ${label} lists it under [${section}]. Do not work around the refusal; tell the user what you needed.`;

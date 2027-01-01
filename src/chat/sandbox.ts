@@ -55,6 +55,7 @@ export function buildSandbox(paths: PolicyPaths, access: ProjectAccess | undefin
 	const managed = (access?.managed ?? []).map(d => path.resolve(d));
 	const denyWrite = [
 		...managed.flatMap(dir => readOnlyEntries(dir, writable, list)),
+		...(paths.given && paths.hubDir ? readOnlyEntries(path.resolve(paths.hubDir), writable, list) : []),
 		...readOnlyEntries(config, [path.join(config, PLANS_DIR)], list),
 		...(extras.rules ? [...extras.rules.denyRead, ...extras.rules.denyWrite, ...(extras.rules.askWrite ?? []), ...extras.rules.rulesFiles] : []),
 	];

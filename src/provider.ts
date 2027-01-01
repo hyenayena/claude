@@ -214,6 +214,7 @@ export const createClaudeProvider = (hub: SessionHub, deps: ClaudeDeps): ChatPro
 		modes: ['default', 'acceptEdits', 'sandbox', 'plan', 'auto'],
 		profiles: true,
 		workspaces: true,
+		closesReads: true,
 		redact: text => redactor(active)(text),
 
 		hostCall: (op, arg, session) => hostCall(hub, op, arg, session),
